@@ -1,0 +1,230 @@
+# Spesifikasi Produk — VTuber Studio Mobile
+
+> Status: dokumen rancangan / spesifikasi konseptual, belum merupakan implementasi.
+> Bahasa antarmuka: Bahasa Indonesia.
+> Platform utama: browser Android, mobile-first, dan PWA.
+
+## 1. Ringkasan
+
+VTuber Studio Mobile adalah studio VTuber 2D berbasis web untuk membuat, merakit, melakukan rigging, menggerakkan, dan menggunakan avatar 2D melalui kamera perangkat. Target utamanya HP Android. Pengelolaan proyek harus dapat dilakukan melalui GitHub dari perangkat mobile; rancangan tidak boleh mewajibkan komputer desktop.
+
+Aplikasi bukan Live2D Cubism dan bukan aplikasi avatar 3D. Mode utama adalah 2D berbasis sprite dan bone rigging. Mode 2.5D opsional hanya untuk kedalaman layer dan parallax, bukan 3D penuh.
+
+Prinsip:
+- Mobile-first, touch-friendly, ringan, dan adaptif.
+- Kamera diproses lokal di browser.
+- Proyek dan aset disimpan lokal.
+- PWA dapat offline setelah aplikasi, library, dan model tracking berhasil di-cache.
+- Tidak mewajibkan akun atau cloud.
+- Antarmuka Bahasa Indonesia.
+
+## 2. Keputusan produk yang sudah ditetapkan
+
+### 2.1 Platform dan penyimpanan
+- Website responsif + PWA, target utama browser Android.
+- Full offline setelah proses cache awal selesai.
+- IndexedDB untuk proyek/aset/konfigurasi; Cache Storage dan Service Worker untuk aplikasi serta model.
+- Autosave, pemulihan sesi, pengelolaan proyek, backup, dan restore.
+- Backup lengkap berupa ZIP; backup konfigurasi saja berupa JSON.
+- Pengguna harus diberi tahu bahwa pembersihan data browser dapat menghapus proyek lokal.
+
+### 2.2 Sumber karakter dan sprite
+- Sumber karakter versi awal: satu gambar Sprite Sheet berisi bagian-bagian karakter yang sudah terpisah (parts).
+- Format utama PNG RGBA transparan.
+- Susunan bagian fleksibel; bukan wajib grid frame animasi.
+- Auto slicing dan manual slicing.
+- Auto slicing mendeteksi area sprite yang terpisah, bukan memahami anatomi secara sempurna.
+- Hasil deteksi dapat diperbaiki, dipotong ulang, diberi nama, dan dikategorikan.
+- Gambar karakter utuh yang saling menutupi bukan format sumber utama. Piksel bagian yang tertutup tidak dapat direkonstruksi secara ajaib.
+
+Kategori sprite awal:
+- Head dan face.
+- Hair front, back, dan side.
+- Eyes, pupils, eyebrows, mouth.
+- Neck, chest, abdomen, waist.
+- Accessories dan extra parts.
+
+### 2.3 Character Editor
+Workspace:
+1. Sprite Slicer.
+2. Character Assembly.
+3. Bone Rigging.
+4. Face Setup.
+5. Animation & Physics.
+6. Tracking Test.
+
+Kemampuan:
+- Canvas sentuh: pan, pinch-to-zoom, drag, resize, rotate.
+- Layer manager: urutan, opacity, visibility, lock, transform, pivot.
+- Undo/redo dan autosave.
+- Slot karakter untuk memudahkan perakitan; slot tidak wajib seluruhnya terisi.
+- Asset Manager: preview, rename, kategori, ganti, dan hapus sprite.
+- Auto-rig sebagai titik awal yang dapat dikoreksi manual.
+- Manual bone editing, parent-child hierarchy, pivot, batas rotasi, dan bobot.
+- Rigid sprite sebagai pilihan ringan; mesh deformation opsional karena lebih mahal secara komputasi.
+
+### 2.4 Batas rig tubuh
+- Area tubuh yang digerakkan: pinggang/perut sampai kepala.
+- Animasi tangan tidak diperlukan.
+- Struktur bone awal yang disarankan: Root/Waist → Abdomen → Chest → Neck → Head.
+- Hair dan accessories dapat memiliki bone tambahan.
+- Face controls mencakup eyes, pupils, eyebrows, dan mouth.
+- Pose tracking tidak mengukur setiap bagian torso secara langsung; abdomen/waist diperkirakan dari landmark bahu, pinggul, dan interpolasi, lalu dapat dikalibrasi.
+
+### 2.5 Face dan body tracking
+- Face tracking sederhana melalui kamera depan.
+- Mengendalikan posisi/rotasi kepala, estimasi arah pupil, blink, dan mouth opening.
+- Body tracking mengendalikan torso bagian atas.
+- Kalibrasi manual berpanduan: posisi netral, arah kepala, tilt, atas/bawah, blink, buka mulut, dan torso.
+- Sensitivitas serta smoothing dapat diatur.
+- Saat tracking hilang, avatar kembali perlahan ke posisi netral.
+- Kamera dan mikrofon meminta izin secara terpisah.
+- Kamera hanya aktif setelah persetujuan; pemrosesan lokal, tanpa unggah video kamera.
+
+### 2.6 Animasi real-time dan preset
+- Timeline utama real-time mengikuti kamera; bukan timeline keyframe tradisional.
+- Animasi menggabungkan tracking kamera dan preset yang dapat diedit.
+- Preset diaktifkan manual oleh pengguna.
+- Preset awal: Idle, Breathing, Happy, Surprised, Sad, Blink, dan Custom.
+- Kontrol preset: Play/Stop, intensitas, durasi, pengulangan, transisi, dan aturan kombinasi dengan tracking.
+- Tracking wajah/tubuh menjadi pengendali utama gerakan yang berasal dari kamera.
+- Prioritas perlu mengatur tracking, ekspresi manual, preset, idle/breathing, dan physics agar tidak saling bertabrakan.
+
+### 2.7 Ekspresi dan mulut
+- Kontrol ekspresi: manual dan otomatis.
+- Ekspresi manual melalui tombol; ekspresi otomatis melalui estimasi ekspresi wajah.
+- Ekspresi manual dapat dikunci agar tidak ditimpa deteksi otomatis.
+- Ekspresi awal: Neutral, Happy, Sad, Surprised, Angry, Blush. Pengguna dapat membuat ekspresi tambahan dari sprite.
+- Mouth shapes: Closed, Small, Medium, Wide, Smile.
+- Pemilihan bentuk mulut berdasarkan tingkat bukaan dan threshold yang dapat diatur.
+- Jika sprite bentuk mulut tidak tersedia, editor memberi peringatan dan memakai fallback.
+- Audio lip-sync tidak termasuk versi awal; dipertimbangkan untuk pengembangan berikutnya.
+- Mouth tracking kamera bukan pengenalan fonem dan bukan audio lip-sync.
+
+### 2.8 Physics
+- Physics ringan untuk rambut dan aksesori.
+- Parameter seperti stiffness/damping dapat diatur.
+- Physics dapat dimatikan atau dikurangi untuk perangkat kelas rendah.
+- Idle dan breathing harus halus dan tidak mengganggu tracking.
+
+### 2.9 Live Studio
+- Tampilan utama Compact.
+- Preview avatar menjadi area terbesar.
+- Kontrol utama: kamera, tracking, mikrofon, ekspresi, preset, background, recording.
+- Pengaturan lanjutan di panel/drawer.
+- Kontrol melalui tombol sentuh dan keyboard shortcut opsional.
+- Shortcut dapat dikustomisasi/dinonaktifkan; tombol sentuh tetap utama di HP.
+- Shortcut awal yang diusulkan: 1–6 ekspresi, Space preset Play/Stop, C kamera, M mikrofon, T tracking, R recording. Ini masih usulan dan perlu pemeriksaan konflik input.
+
+### 2.10 Mikrofon
+- Versi awal: monitoring dan indikator aktivitas suara saja.
+- Tidak digunakan untuk lip-sync.
+- Tidak menyimpan audio mentah dan tidak mengirim audio ke server.
+- Izin mikrofon terpisah dari kamera.
+- Pemilihan input bergantung dukungan browser; gunakan default bila pilihan perangkat tidak tersedia.
+
+### 2.11 Recording
+- Rekam avatar saja atau avatar dengan background.
+- Pilihan resolusi dan frame rate hanya menampilkan kemampuan yang didukung browser.
+- WebM menjadi format utama jika didukung.
+- Simpan hasil secara lokal.
+- Transparansi video/alpha hanya ditawarkan bila jalur encoding dan browser mendukungnya; jangan menjanjikan dukungan universal.
+- Periksa kemampuan browser sebelum recording dan jelaskan jika opsi tidak tersedia.
+
+### 2.12 Background
+- Transparan, warna solid, green screen, dan gambar custom.
+- Background dapat diatur di Live Studio dan Browser Overlay.
+- Transparansi canvas internal tidak otomatis berarti aplikasi streaming eksternal menerima alpha dengan benar; kompatibilitas harus diuji.
+
+### 2.13 Browser Overlay
+- Dua mode: Avatar Only (hanya avatar) dan Minimal Controls (avatar dengan kontrol ringkas).
+- Background: transparan dan custom.
+- Koneksi yang dipilih: lokal di browser yang sama, tanpa cloud.
+- Overlay memakai karakter dan konfigurasi yang sama dengan Live Studio.
+- Untuk dua tab pada origin yang sama, komunikasi state real-time dapat dirancang dengan BroadcastChannel. IndexedDB untuk penyimpanan, bukan kanal frame-rate tinggi.
+- Alternatif lebih sederhana: route/mode overlay di tab yang sama.
+- Stream kamera tidak otomatis dapat dibagi ke tab lain. Perlu diputuskan apakah Live Studio menjadi pemilik tracking dan mengirim data transform ke overlay, atau overlay berjalan di tab yang sama.
+- Koneksi lintas perangkat, OBS melalui jaringan, dan remote hosting tidak termasuk keputusan versi awal.
+- Overlay lokal tidak otomatis menjadi URL yang dapat diakses perangkat lain.
+
+## 3. Struktur data dan ekspor
+
+Penyimpanan lokal yang direncanakan:
+- Projects, Sprite Assets, Character Assembly.
+- Bone Configurations.
+- Face/Body Tracking Calibration.
+- Animation Settings dan User Preferences.
+- Metadata recording; file video disimpan melalui mekanisme unduh/penyimpanan browser.
+
+Format ekspor konseptual:
+- .vtproj: paket proyek editabel lengkap dengan konfigurasi dan aset sumber.
+- .vtavatar: paket avatar siap pakai dengan sprite, rig, pivot, dan konfigurasi runtime.
+- ZIP: backup lengkap.
+- JSON: backup konfigurasi saja, tanpa gambar sprite asli.
+
+Nama ekstensi .vtproj dan .vtavatar masih rancangan, belum standar final. Validasi impor memeriksa struktur, ukuran, versi, referensi aset, dan integritas data. Paket impor tidak boleh mengeksekusi skrip arbitrer. Restore harus menangani kegagalan dengan aman.
+
+## 4. Arsitektur teknis kandidat
+
+Belum dikunci; kandidat:
+- HTML, CSS, JavaScript.
+- PixiJS atau renderer 2D setara.
+- MediaPipe Face Landmarker.
+- MediaPipe Pose Landmarker.
+- Physics ringan.
+- IndexedDB, Service Worker, dan Cache Storage.
+
+Pemilihan library final mempertimbangkan lisensi, ukuran unduhan, performa Android, kompatibilitas browser, dan dukungan offline. Tidak boleh ada ketergantungan CDN ketika offline aktif.
+
+Hosting dapat menggunakan static hosting atau server Python sederhana; Node.js bukan persyaratan server. Akses kamera memerlukan secure context (HTTPS atau localhost); HTTP biasa tidak boleh diasumsikan mendukung kamera.
+
+## 5. Kinerja dan kompatibilitas
+
+Profil awal:
+- Performance: tracking resolusi rendah, physics minimal, target 30 FPS.
+- Balanced: tracking menengah, physics ringan, target 30 FPS.
+- Quality: tracking lebih tinggi dan physics lebih lengkap; target 30–60 FPS jika perangkat mampu.
+
+FPS adalah sasaran, bukan jaminan. Sistem perlu memantau performa dan menurunkan kualitas secara adaptif. Mesh deformation, physics, atau efek tambahan dapat dimatikan.
+
+Browser Android berbeda dalam dukungan kamera, mikrofon, WebGL, MediaRecorder, codec, transparansi, dan penyimpanan. Fitur harus melalui capability detection dan pengujian nyata.
+
+## 6. Rencana fase pengembangan
+
+1. Core PWA — dashboard, navigasi, IndexedDB, import gambar, Character Library, service worker.
+2. Sprite Editor — auto/manual slicing, Asset Manager, Character Assembly.
+3. Bone Editor — hierarchy, pivot, transform, auto-rig/manual rig, mesh opsional.
+4. Face & Body Tracking — kamera, landmark, kalibrasi, tracking test.
+5. Animation & Physics — real-time animation, preset manual, expression controls, mouth shapes, physics ringan.
+6. Live Studio & Overlay — compact studio, microphone indicator, background, recording, dua mode overlay lokal.
+7. Export & hardening — .vtproj, .vtavatar, ZIP/JSON backup, validasi impor, offline test, optimasi Android.
+
+Fase ini urutan kerja yang diusulkan, bukan klaim bahwa fitur telah dibuat.
+
+## 7. Hal yang masih perlu diputuskan atau divalidasi
+
+1. Batas ukuran/dimensi Sprite Sheet dan jumlah sprite.
+2. Konvensi penamaan, kategori, dan template slot karakter final.
+3. Apakah auto-slicing mendukung sprite yang bersentuhan atau hanya area transparan yang terpisah.
+4. Format detail mouth/eye sprite untuk ekspresi dan blink.
+5. Metode auto-rig dan aturan mapping landmark ke bone.
+6. Ekspresi otomatis yang dideteksi, ambang keyakinan, dan debounce.
+7. Konflik preset dengan tracking dan ekspresi manual.
+8. Mekanisme overlay lokal final: satu tab atau dua tab dengan BroadcastChannel.
+9. Dukungan recording, codec, alpha transparency, dan batas resolusi pada browser Android target.
+10. Daftar browser/perangkat minimum untuk pengujian.
+11. Skema .vtproj dan .vtavatar.
+12. Lisensi dan ukuran model tracking/library untuk offline.
+
+## 8. Batasan dan prinsip keselamatan
+
+- Tidak meminta izin kamera/mikrofon sebelum pengguna mengaktifkan fitur terkait.
+- Tidak mengunggah kamera, mikrofon, atau aset pribadi ke server.
+- Menjelaskan bahwa penghapusan data browser dapat menghapus proyek lokal.
+- Tidak mengklaim semua perangkat mendukung semua codec atau transparansi.
+- Tidak mengklaim gambar karakter tertutup dapat dipisahkan sempurna tanpa data tambahan.
+- Tidak mengeksekusi kode dari file avatar/proyek impor.
+- Menyediakan fallback dan pesan kesalahan yang jelas ketika fitur browser tidak didukung.
+
+---
+Dokumen ini menjadi sumber spesifikasi awal proyek. Perubahan berikutnya harus memperbarui keputusan yang sudah ditetapkan dan menandai asumsi yang belum dikonfirmasi.
