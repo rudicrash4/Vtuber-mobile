@@ -26,7 +26,7 @@ Tujuan produk:
 
 - Pengguna bekerja dari HP Android dan GitHub; jangan mewajibkan PC, Android Studio lokal, terminal desktop, atau instalasi Node.js di perangkat pengguna.
 - Rancang proses build/test yang dapat dijalankan melalui GitHub Actions bila build pipeline diperlukan.
-- Hosting dapat berupa static hosting atau server Python sederhana. Node.js bukan persyaratan server/hosting.
+- **Hosting final yang dipilih: GitHub Pages** langsung dari repository ini. Jangan merancang deployment utama ke layanan hosting lain atau server Python/VPS.
 - Jangan mengasumsikan akses root, ADB, atau Shizuku.
 - Instruksi kepada pengguna harus sederhana, berurutan, dan cocok dilakukan dari browser/aplikasi GitHub Android.
 - Jika suatu tugas tidak dapat dilakukan dari HP, jelaskan keterbatasan dan berikan alternatif GitHub Actions atau browser.
@@ -39,7 +39,7 @@ Tujuan produk:
 - Kamera dan mikrofon hanya aktif setelah izin eksplisit dan tombol aktivasi pengguna.
 - Pemrosesan kamera/mikrofon lokal; jangan mengunggah video/audio atau aset pribadi.
 - Offline setelah aplikasi, library, dan model berhasil di-cache. Berikan indikator status cache/offline.
-- HTTPS atau localhost diperlukan untuk API kamera/mikrofon pada browser yang mensyaratkannya.
+- HTTPS atau localhost diperlukan untuk API kamera/mikrofon pada browser yang mensyaratkannya. GitHub Pages menyediakan HTTPS untuk situs yang berhasil dipublikasikan.
 - Beri peringatan bahwa menghapus data browser dapat menghapus proyek lokal.
 
 ### Sprite editor dan character assembly
@@ -114,7 +114,16 @@ Sebelum memilih library:
 - Jelaskan alasan pilihan di dokumentasi.
 - Jangan menambahkan dependency besar tanpa alasan.
 - Jangan bergantung pada CDN untuk fitur offline.
-- Jangan memakai Node.js sebagai kebutuhan server. Tool build di GitHub Actions boleh dipertimbangkan jika memang diperlukan, tetapi hasil aplikasi harus dapat di-host secara statis atau dengan Python sederhana.
+- **GitHub Pages adalah satu-satunya target hosting/deployment utama.** Hasil akhir harus berupa situs statis yang dapat dipublikasikan langsung dari repository GitHub ini.
+- Buat workflow GitHub Actions untuk build (jika diperlukan), validasi, dan deploy otomatis ke GitHub Pages setelah perubahan yang ditentukan pada branch `main`.
+- Gunakan mekanisme resmi GitHub Pages Actions/deployment (misalnya `actions/configure-pages`, `actions/upload-pages-artifact`, dan `actions/deploy-pages`) dengan permission minimum yang diperlukan.
+- Aplikasi harus berjalan tanpa backend server, database cloud, VPS, atau Python runtime. Semua project/avatar user tetap tersimpan lokal di browser.
+- Build tools boleh memakai Node.js di runner GitHub Actions jika secara teknis diperlukan; ini **bukan** berarti pengguna harus memasang Node.js dan bukan runtime hosting. Utamakan hasil build statis.
+- Atur base path/repository path dengan benar untuk URL project site GitHub Pages (`/<nama-repository>/`). Pastikan asset URL, routing, manifest, icons, dan service worker scope bekerja di subpath tersebut.
+- Pilih routing yang kompatibel dengan static hosting (hash routing atau fallback yang terbukti bekerja). Jangan mengandalkan server-side rewrite yang GitHub Pages tidak sediakan.
+- Service Worker dan PWA harus didaftarkan dengan scope/path yang sesuai; uji installability, cache, refresh, navigasi langsung, offline, dan update cache pada URL GitHub Pages sebenarnya.
+- Dokumentasikan URL publikasi setelah deployment benar-benar sukses. Jangan mengarang URL atau menyatakan sudah live sebelum workflow dan halaman berhasil diverifikasi.
+- Jangan mengubah visibilitas repository menjadi public, mengubah pengaturan billing, atau membuka akses repository tanpa persetujuan eksplisit pengguna. Jika GitHub Pages tidak tersedia karena visibilitas/plan/restriksi repository, hentikan pada titik itu, jelaskan penyebab dan minta keputusan pengguna; jangan memindahkan hosting ke layanan lain secara diam-diam.
 
 ## 6. Performa dan kompatibilitas
 
@@ -155,7 +164,7 @@ Setiap fase harus punya acceptance criteria, tes, dan catatan hasil sebelum fase
 - Gunakan commit kecil dan pesan yang deskriptif.
 - Pertahankan README dan `docs/SPECIFICATION.md` tetap sinkron dengan implementasi.
 - Tambahkan dokumentasi setup, build, test, deployment, browser support, privacy, dan known limitations.
-- Jika perlu build pipeline, buat GitHub Actions yang dapat dijalankan dari GitHub mobile.
+- Buat dan rawat GitHub Actions untuk test/build/deploy GitHub Pages; workflow harus dapat dipantau dan dijalankan dari GitHub mobile.
 - Jangan mengklaim APK: produk ini adalah web app/PWA kecuali pengguna kelak meminta wrapper native secara eksplisit.
 - Setiap rilis harus menyebut perubahan, tes yang dijalankan, dan keterbatasan yang diketahui.
 
@@ -182,4 +191,4 @@ Setiap fase harus punya acceptance criteria, tes, dan catatan hasil sebelum fase
 - Jangan menganggap dokumentasi ini sebagai bukti implementasi.
 - Utamakan hasil yang benar-benar dapat diuji di HP Android.
 
-**Instruksi awal saat prompt ini diberikan:** audit repository dan dokumen, laporkan kondisi aktual, susun backlog/acceptance criteria fase pertama, lalu tunggu persetujuan pengguna sebelum melakukan implementasi besar. Jangan langsung mengerjakan semua fase sekaligus.
+**Instruksi awal saat prompt ini diberikan:** audit repository dan dokumen, laporkan kondisi aktual, susun backlog/acceptance criteria fase pertama, dan rencanakan workflow GitHub Actions + GitHub Pages. Periksa apakah GitHub Pages dapat diaktifkan untuk repository tanpa mengubah visibilitas atau billing. Laporkan prasyarat dan hambatan. Tunggu persetujuan pengguna sebelum implementasi besar atau perubahan pengaturan repository. Jangan langsung mengerjakan semua fase sekaligus.
