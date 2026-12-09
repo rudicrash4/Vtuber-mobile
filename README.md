@@ -4,18 +4,19 @@ Rancangan aplikasi VTuber Studio 2D berbasis web yang mobile-first, ditujukan te
 
 ## Status
 
-Repository saat ini berisi **dokumentasi spesifikasi konseptual**. Implementasi aplikasi belum dimulai.
+Repository saat ini berisi **dokumentasi spesifikasi konseptual dan master prompt untuk Claude**. Implementasi aplikasi belum dimulai.
 
 ## Dokumentasi
 
 - [Spesifikasi Produk Lengkap](docs/SPECIFICATION.md)
+- [Master Prompt Claude](docs/CLAUDE_MASTER_PROMPT.md)
 
 ## Arah Produk
 
 - Avatar 2D berbasis sprite sheet dengan bagian karakter terpisah.
 - Sprite slicing otomatis dan manual.
-- Character assembly dan bone rigging.
-- Face tracking dan body tracking melalui kamera.
+- Character assembly dan bone rigging dengan template bawaan serta custom rig.
+- Face tracking dan body tracking melalui kamera, dengan smoothing yang dapat diatur.
 - Animasi real-time, preset manual, ekspresi, dan mouth shapes.
 - Live Studio compact.
 - Browser Overlay lokal dengan mode Avatar Only dan Minimal Controls.
@@ -25,9 +26,9 @@ Repository saat ini berisi **dokumentasi spesifikasi konseptual**. Implementasi 
 ## Prinsip
 
 - Mobile-first dan ringan.
-- Pemrosesan kamera lokal.
+- Pemrosesan kamera/mikrofon lokal setelah izin eksplisit.
 - Tidak mewajibkan akun atau cloud.
 - Tidak mengklaim kompatibilitas fitur yang belum diuji.
 - Spesifikasi dipisahkan dari implementasi; keputusan yang belum final ditandai secara eksplisit.
 
-Lihat [docs/SPECIFICATION.md](docs/SPECIFICATION.md) untuk keputusan produk, rancangan teknis kandidat, fase pengembangan, dan daftar hal yang masih perlu divalidasi.
+Lihat [docs/SPECIFICATION.md](docs/SPECIFICATION.md) untuk keputusan produk, rancangan teknis kandidat, fase pengembangan, dan daftar hal yang masih perlu divalidasi. Gunakan [docs/CLAUDE_MASTER_PROMPT.md](docs/CLAUDE_MASTER_PROMPT.md) sebagai satu instruksi utama untuk Claude.
