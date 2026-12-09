@@ -228,3 +228,48 @@ Fase ini urutan kerja yang diusulkan, bukan klaim bahwa fitur telah dibuat.
 
 ---
 Dokumen ini menjadi sumber spesifikasi awal proyek. Perubahan berikutnya harus memperbarui keputusan yang sudah ditetapkan dan menandai asumsi yang belum dikonfirmasi.
+
+
+## 9. Keputusan tambahan yang telah dikonfirmasi
+
+Bagian ini memperjelas dan, bila ada perbedaan, mengutamakan keputusan terbaru pengguna dibandingkan asumsi lama di bagian sebelumnya.
+
+### 9.1 Sprite Sheet dan slicing
+- Dimensi Sprite Sheet fleksibel; tidak ada satu ukuran wajib.
+- Fleksibel bukan berarti tanpa batas teknis. Aplikasi wajib memvalidasi dimensi, jumlah piksel, ukuran file, dan estimasi penggunaan memori sebelum memproses.
+- Untuk perangkat terbatas, gunakan preview/downscale atau pemrosesan bertahap tanpa merusak file sumber.
+- Auto-slicing terutama mendeteksi area sprite yang terpisah oleh area transparan.
+- Bagian sprite yang saling menyentuh atau menyatu harus dapat dipisahkan/diperbaiki secara manual.
+- Penamaan sprite menggunakan kombinasi nama otomatis dan pengeditan manual. Nama otomatis hanyalah saran, bukan klasifikasi anatomi yang dijamin benar.
+
+### 9.2 Template dan pembuatan rig
+- Bone Rigging menyediakan beberapa template kerangka bawaan untuk mempercepat setup.
+- Pengguna juga dapat membuat kerangka sendiri dari awal.
+- Template tidak mengunci proporsi, jumlah bagian, atau desain karakter.
+- Auto-Rig menghasilkan draft yang selalu dapat diedit manual.
+- Rigid sprite rig menjadi default ringan; mesh deformation tetap opsional.
+
+### 9.3 Respons tracking
+- Face dan body tracking menyediakan smoothing yang dapat diatur pengguna untuk mengurangi jitter.
+- Harus tersedia pilihan respons langsung/minimal smoothing bagi pengguna yang menginginkan respons lebih cepat.
+- Nilai smoothing/sensitivity dapat disesuaikan dan dikalibrasi; tidak boleh mengubah sumber data kamera atau mengirimkannya ke server.
+- Saat tracking hilang, avatar kembali secara bertahap ke pose netral, dengan perilaku yang dapat diuji.
+
+### 9.4 Keputusan yang telah dipastikan untuk fitur inti
+- Area gerak tubuh: pinggang/perut sampai kepala; tangan tidak dianimasikan.
+- Tracking wajah mengendalikan gerak kepala, estimasi arah pupil, blink, dan bukaan mulut.
+- Mouth setup memakai beberapa mouth shapes (Closed, Small, Medium, Wide, Smile), bukan pengenalan fonem.
+- Animasi berjalan realtime dan menggabungkan tracking dengan preset/manual animation.
+- Preset dipicu manual; ekspresi memiliki kontrol manual dan otomatis, dengan manual lock mendapat prioritas.
+- Audio lip-sync ditunda; mikrofon pada versi awal hanya untuk monitoring/indikator aktivitas.
+- Live Studio compact, kontrol sentuh sebagai utama, keyboard shortcut opsional.
+- Browser Overlay menyediakan Avatar Only dan Minimal Controls, dengan background transparan atau custom.
+- Overlay versi awal bersifat lokal pada browser yang sama; bukan koneksi cloud atau lintas perangkat.
+- Ekspor mencakup proyek editabel dan avatar runtime; backup lengkap ZIP serta konfigurasi JSON.
+- UI Bahasa Indonesia; penyimpanan lokal; offline setelah aset, library, dan model berhasil di-cache.
+
+## 10. Instruksi perubahan spesifikasi
+- Jangan mengubah keputusan terkonfirmasi menjadi pertanyaan terbuka lagi tanpa alasan teknis yang konkret.
+- Jika implementasi menemukan keterbatasan browser/perangkat, dokumentasikan dampaknya, fallback, dan opsi yang paling aman sebelum mengubah ruang lingkup.
+- Bedakan dengan jelas: keputusan pengguna, rekomendasi teknis, asumsi sementara, dan hasil pengujian.
+- Tidak ada implementasi yang boleh dianggap selesai hanya karena dokumentasi atau mockup telah dibuat.
