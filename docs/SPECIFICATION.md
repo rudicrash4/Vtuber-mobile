@@ -273,3 +273,16 @@ Bagian ini memperjelas dan, bila ada perbedaan, mengutamakan keputusan terbaru p
 - Jika implementasi menemukan keterbatasan browser/perangkat, dokumentasikan dampaknya, fallback, dan opsi yang paling aman sebelum mengubah ruang lingkup.
 - Bedakan dengan jelas: keputusan pengguna, rekomendasi teknis, asumsi sementara, dan hasil pengujian.
 - Tidak ada implementasi yang boleh dianggap selesai hanya karena dokumentasi atau mockup telah dibuat.
+
+
+## 11. Hosting dan deployment yang telah dipilih
+
+- Target hosting final adalah **GitHub Pages**, langsung dari repository `rudicrash4/Vtuber-mobile`.
+- Aplikasi harus berupa web app statis/PWA. Tidak diperlukan server Python, VPS, backend runtime, atau hosting pihak ketiga.
+- GitHub Actions digunakan untuk menjalankan pemeriksaan, build statis bila diperlukan, dan deployment otomatis ke GitHub Pages.
+- Build tools boleh berjalan di runner GitHub Actions; pengguna tidak perlu memasang Node.js atau toolchain di HP.
+- Konfigurasi wajib memperhitungkan project-site base path `/Vtuber-mobile/`, URL asset, routing static-hosting, manifest, ikon, dan Service Worker scope.
+- Kamera/mikrofon memerlukan secure context; HTTPS GitHub Pages sesuai untuk penggunaan browser yang mendukung API tersebut.
+- Penyimpanan project dan aset pengguna tetap lokal di browser (IndexedDB/Cache Storage); GitHub Pages bukan penyimpanan data pengguna dan tidak menjadi backend.
+- Deployment tidak boleh dinyatakan berhasil sebelum GitHub Actions sukses dan URL situs benar-benar diverifikasi.
+- Jangan mengubah repository private menjadi public atau mengubah billing/akses tanpa persetujuan eksplisit. Jika GitHub Pages tidak tersedia karena visibilitas, plan, atau kebijakan repository, laporkan hambatan dan minta keputusan pengguna; jangan pindah ke layanan lain secara otomatis.
