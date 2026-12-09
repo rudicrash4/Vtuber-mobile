@@ -1,6 +1,6 @@
 # VTuber Studio Mobile
 
-Rancangan aplikasi VTuber Studio 2D berbasis web yang mobile-first, ditujukan terutama untuk browser Android dan PWA.
+Rancangan aplikasi VTuber Studio 2D berbasis web yang mobile-first, ditujukan terutama untuk browser Android dan PWA. Target hosting final: **GitHub Pages** langsung dari repository ini.
 
 ## Status
 
@@ -21,6 +21,7 @@ Repository saat ini berisi **dokumentasi spesifikasi konseptual dan master promp
 - Live Studio compact.
 - Browser Overlay lokal dengan mode Avatar Only dan Minimal Controls.
 - Penyimpanan lokal dan dukungan PWA/offline.
+- Deployment statis otomatis melalui GitHub Actions ke GitHub Pages; tidak memerlukan server terpisah.
 - Antarmuka Bahasa Indonesia.
 
 ## Prinsip
