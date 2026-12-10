@@ -6,14 +6,16 @@ export function createRouter(
   routes: Route[],
   outlet: HTMLElement,
   nav: HTMLElement,
-  makeCtx: (onLeave: (fn: () => void) => void) => AppContext,
+  makeCtx: (onLeave: (fn: () => void) => void, query: URLSearchParams) => AppContext,
 ) {
   let cleanups: Array<() => void> = [];
   let renderId = 0;
 
-  function currentPath(): string {
-    const path = location.hash.replace(/^#/, '') || '/';
-    return routes.some((r) => r.path === path) ? path : '/';
+  function parseHash(): { path: string; query: URLSearchParams } {
+    const raw = location.hash.replace(/^#/, '') || '/';
+    const [pathPart, queryPart = ''] = raw.split('?');
+    const path = routes.some((r) => r.path === pathPart) ? pathPart : '/';
+    return { path, query: new URLSearchParams(queryPart) };
   }
 
   function updateNav(path: string) {
@@ -26,14 +28,14 @@ export function createRouter(
 
   async function render() {
     const id = ++renderId;
-    const path = currentPath();
+    const { path, query } = parseHash();
     cleanups.forEach((fn) => fn());
     cleanups = [];
-    updateNav(path);
     const route = routes.find((r) => r.path === path)!;
+    updateNav(route.parent ?? path);
     outlet.setAttribute('aria-busy', 'true');
     try {
-      const ctx = makeCtx((fn) => cleanups.push(fn));
+      const ctx = makeCtx((fn) => cleanups.push(fn), query);
       const el = await route.view(ctx);
       if (id !== renderId) return; // navigasi lain sudah mengambil alih
       outlet.replaceChildren(el);
@@ -57,7 +59,7 @@ export function createRouter(
   }
 
   nav.replaceChildren(
-    ...routes.map((r) =>
+    ...routes.filter((r) => r.nav !== false).map((r) =>
       h(
         'a',
         { href: `#${r.path}`, 'data-path': r.path, class: 'nav-item' },

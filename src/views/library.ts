@@ -37,7 +37,7 @@ export const libraryView: View = async (ctx) => {
     );
   }
 
-  function assetCard(asset: SpriteAsset): HTMLElement {
+  function assetCard(asset: SpriteAsset, partCount: number): HTMLElement {
     const url = URL.createObjectURL(new Blob([asset.data], { type: asset.mime }));
     objectUrls.push(url);
     return h(
@@ -50,22 +50,51 @@ export const libraryView: View = async (ctx) => {
         { class: 'muted' },
         `${asset.width}×${asset.height} · ${formatBytes(asset.size)} · ${formatDate(asset.createdAt)}`,
       ),
+      h('p', { class: 'muted small' }, partCount > 0 ? `${partCount} bagian` : 'Belum di-slicing'),
       h(
-        'button',
-        {
-          class: 'btn danger',
-          type: 'button',
-          onclick: async () => {
-            if (!window.confirm(`Hapus aset "${asset.name}"?`)) return;
-            try {
-              await ctx.store.deleteAsset(asset.id);
-              await refresh();
-            } catch (err) {
-              note('err', 'Gagal menghapus aset', [err instanceof Error ? err.message : String(err)]);
-            }
+        'div',
+        { class: 'row wrap' },
+        h(
+          'a',
+          { class: 'btn primary', href: `#/slicer?aset=${encodeURIComponent(asset.id)}` },
+          partCount > 0 ? 'Edit slicing' : 'Slicing',
+        ),
+        h(
+          'button',
+          {
+            class: 'btn',
+            type: 'button',
+            onclick: async () => {
+              const name = window.prompt('Nama baru sprite sheet:', asset.name);
+              if (name === null) return;
+              try {
+                await ctx.store.renameAsset(asset.id, name);
+                await refresh();
+              } catch (err) {
+                note('err', 'Gagal mengganti nama', [err instanceof Error ? err.message : String(err)]);
+              }
+            },
           },
-        },
-        'Hapus',
+          'Ganti nama',
+        ),
+        h(
+          'button',
+          {
+            class: 'btn danger',
+            type: 'button',
+            onclick: async () => {
+              const extra = partCount > 0 ? ` beserta ${partCount} bagian dan layer rakitan yang memakainya` : '';
+              if (!window.confirm(`Hapus aset "${asset.name}"${extra}?`)) return;
+              try {
+                await ctx.store.deleteAsset(asset.id);
+                await refresh();
+              } catch (err) {
+                note('err', 'Gagal menghapus aset', [err instanceof Error ? err.message : String(err)]);
+              }
+            },
+          },
+          'Hapus',
+        ),
       ),
     );
   }
@@ -78,7 +107,10 @@ export const libraryView: View = async (ctx) => {
       );
       return;
     }
-    grid.replaceChildren(...assets.map(assetCard));
+    const counts = await Promise.all(assets.map((a) => ctx.store.countPartsByAsset(a.id)));
+    // Pratinjau lama dilepas agar object URL tidak menumpuk setiap refresh.
+    objectUrls.splice(0).forEach((u) => URL.revokeObjectURL(u));
+    grid.replaceChildren(...assets.map((a, i) => assetCard(a, counts[i])));
   }
 
   async function importFile(file: File) {
@@ -161,7 +193,13 @@ export const libraryView: View = async (ctx) => {
       ),
       picker,
       h('label', { class: 'btn primary', for: 'file-picker' }, 'Pilih file PNG'),
-      h('p', { class: 'muted small' }, 'Slicing otomatis/manual belum tersedia (Fase 2).'),
+      h('p', { class: 'muted small' }, 'Setelah impor, tekan Slicing pada kartu sprite sheet untuk memotong bagian karakter.'),
+      h(
+        'div',
+        { class: 'row wrap' },
+        h('a', { class: 'btn', href: '#/bagian' }, 'Kelola bagian'),
+        h('a', { class: 'btn', href: '#/rakit' }, 'Rakit karakter'),
+      ),
     ),
     report,
     grid,

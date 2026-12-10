@@ -4,23 +4,27 @@ Studio VTuber 2D berbasis web yang mobile-first, ditujukan terutama untuk browse
 
 ## Status
 
-**Fase 1 (Core PWA) — kode sudah ada, belum diuji di perangkat Android nyata.** Detail ada di [docs/FASE-1.md](docs/FASE-1.md).
+- **Fase 1 (Core PWA)** — sudah di-merge dan ter-deploy ke GitHub Pages. Detail: [docs/FASE-1.md](docs/FASE-1.md).
+- **Fase 2 (Sprite Editor)** — kode sudah ada, diuji di Chromium headless (belum di Android nyata). Detail dan keterbatasan: [docs/FASE-2.md](docs/FASE-2.md).
 
 Sudah ada di kode:
-- App shell dan navigasi (Beranda, Proyek, Pustaka, Pengaturan), UI Bahasa Indonesia.
+- App shell dan navigasi (Beranda, Proyek, Pustaka, Rakit, Pengaturan), UI Bahasa Indonesia.
 - Proyek lokal di IndexedDB: buat, ganti nama, duplikat, hapus, dan pemulihan proyek terakhir.
 - Impor sprite sheet PNG dengan validasi (ukuran file, dimensi, total piksel, estimasi memori).
-- Pustaka aset dengan pratinjau dan hapus.
+- **Slicer:** deteksi otomatis bagian terpisah, gambar/pindah/ubah ukuran kotak, pecah, gabung, rapatkan, undo/redo, autosave.
+- **Manajer bagian:** pratinjau, ganti nama, kategori slot, hapus.
+- **Rakit karakter:** layer dengan geser, rotasi, skala, pivot, urutan, visibilitas, opasitas, kunci, kelompok, perataan, dan saran penempatan awal; gestur pan dan pinch zoom.
 - Service Worker + manifest PWA dan indikator status online/offline.
 - CI (typecheck, unit test, build) dan deploy otomatis ke GitHub Pages.
 
-Belum ada: sprite slicing, character assembly, bone rigging, tracking, animasi, Live Studio, overlay, recording, ekspor/backup. Fitur tersebut belum tersedia di aplikasi dan tidak ditampilkan sebagai tombol palsu.
+Belum ada: bone rigging, tracking, animasi, Live Studio, overlay, recording, ekspor/backup. Fitur tersebut belum tersedia di aplikasi dan tidak ditampilkan sebagai tombol palsu.
 
 ## Dokumentasi
 
 - [Spesifikasi Produk Lengkap](docs/SPECIFICATION.md)
 - [Master Prompt Claude](docs/CLAUDE_MASTER_PROMPT.md)
 - [Fase 1: acceptance criteria, hasil tes, checklist Android](docs/FASE-1.md)
+- [Fase 2: Sprite Editor, acceptance criteria, hasil tes, checklist Android](docs/FASE-2.md)
 - [Deployment ke GitHub Pages](docs/DEPLOYMENT.md)
 - [Changelog](CHANGELOG.md)
 
