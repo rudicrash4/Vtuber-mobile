@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import type { Assembly, Part } from './model';
 
 export interface Project {
   id: string;
@@ -33,11 +34,19 @@ interface StudioSchema extends DBSchema {
     indexes: { 'by-project': string };
   };
   meta: { key: string; value: MetaRecord };
+  // v2 (Fase 2)
+  parts: {
+    key: string;
+    value: Part;
+    indexes: { 'by-asset': string; 'by-project': string };
+  };
+  assemblies: { key: string; value: Assembly };
 }
 
 export const DB_NAME = 'vtuber-studio';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 export const MAX_NAME_LENGTH = 80;
+export const MAX_PARTS_PER_ASSET = 2000;
 
 function cleanName(raw: string, label: string): string {
   const name = raw.trim().replace(/\s+/g, ' ');
@@ -45,16 +54,40 @@ function cleanName(raw: string, label: string): string {
   return name.slice(0, MAX_NAME_LENGTH);
 }
 
+/**
+ * Membuang layer yang merujuk bagian yang sudah tidak ada.
+ * Mengembalikan assembly baru bila ada perubahan, atau null bila tidak ada yang berubah.
+ */
+export function pruneAssembly(asm: Assembly, validPartIds: Set<string>): Assembly | null {
+  const layers = asm.layers.filter((l) => validPartIds.has(l.partId));
+  if (layers.length === asm.layers.length) return null;
+  const usedGroups = new Set(layers.map((l) => l.groupId).filter((g): g is string => !!g));
+  return {
+    ...asm,
+    layers,
+    groups: asm.groups.filter((g) => usedGroups.has(g.id)),
+    updatedAt: Date.now(),
+  };
+}
+
 export class Store {
   private constructor(private readonly db: IDBPDatabase<StudioSchema>) {}
 
   static async open(name: string = DB_NAME): Promise<Store> {
     const db = await openDB<StudioSchema>(name, DB_VERSION, {
-      upgrade(database) {
-        database.createObjectStore('projects', { keyPath: 'id' });
-        const assets = database.createObjectStore('assets', { keyPath: 'id' });
-        assets.createIndex('by-project', 'projectId');
-        database.createObjectStore('meta', { keyPath: 'key' });
+      upgrade(database, oldVersion) {
+        if (oldVersion < 1) {
+          database.createObjectStore('projects', { keyPath: 'id' });
+          const assets = database.createObjectStore('assets', { keyPath: 'id' });
+          assets.createIndex('by-project', 'projectId');
+          database.createObjectStore('meta', { keyPath: 'key' });
+        }
+        if (oldVersion < 2) {
+          const parts = database.createObjectStore('parts', { keyPath: 'id' });
+          parts.createIndex('by-asset', 'assetId');
+          parts.createIndex('by-project', 'projectId');
+          database.createObjectStore('assemblies', { keyPath: 'projectId' });
+        }
       },
     });
     return new Store(db);
@@ -104,6 +137,7 @@ export class Store {
     await this.db.put('projects', project);
   }
 
+  /** Menggandakan proyek beserta aset, bagian, dan rakitannya (id dipetakan ulang). */
   async duplicateProject(id: string): Promise<Project> {
     const source = await this.db.get('projects', id);
     if (!source) throw new Error('Proyek tidak ditemukan.');
@@ -115,14 +149,41 @@ export class Store {
       updatedAt: now,
     };
     const assets = await this.db.getAllFromIndex('assets', 'by-project', id);
-    const tx = this.db.transaction(['projects', 'assets'], 'readwrite');
+    const parts = await this.db.getAllFromIndex('parts', 'by-project', id);
+    const assembly = await this.db.get('assemblies', id);
+
+    const assetMap = new Map<string, string>();
+    for (const a of assets) assetMap.set(a.id, crypto.randomUUID());
+    const partMap = new Map<string, string>();
+    for (const p of parts) partMap.set(p.id, crypto.randomUUID());
+
+    const tx = this.db.transaction(['projects', 'assets', 'parts', 'assemblies'], 'readwrite');
     await tx.objectStore('projects').put(copy);
     for (const asset of assets) {
       await tx.objectStore('assets').put({
         ...asset,
-        id: crypto.randomUUID(),
+        id: assetMap.get(asset.id)!,
         projectId: copy.id,
         data: asset.data.slice(0),
+      });
+    }
+    for (const part of parts) {
+      await tx.objectStore('parts').put({
+        ...part,
+        id: partMap.get(part.id)!,
+        assetId: assetMap.get(part.assetId) ?? part.assetId,
+        projectId: copy.id,
+      });
+    }
+    if (assembly) {
+      await tx.objectStore('assemblies').put({
+        ...assembly,
+        projectId: copy.id,
+        layers: assembly.layers
+          .filter((l) => partMap.has(l.partId))
+          .map((l) => ({ ...l, partId: partMap.get(l.partId)! })),
+        groups: assembly.groups.map((g) => ({ ...g })),
+        updatedAt: now,
       });
     }
     await tx.done;
@@ -130,9 +191,12 @@ export class Store {
   }
 
   async deleteProject(id: string): Promise<void> {
-    const keys = await this.db.getAllKeysFromIndex('assets', 'by-project', id);
-    const tx = this.db.transaction(['projects', 'assets'], 'readwrite');
-    for (const key of keys) await tx.objectStore('assets').delete(key);
+    const assetKeys = await this.db.getAllKeysFromIndex('assets', 'by-project', id);
+    const partKeys = await this.db.getAllKeysFromIndex('parts', 'by-project', id);
+    const tx = this.db.transaction(['projects', 'assets', 'parts', 'assemblies'], 'readwrite');
+    for (const key of assetKeys) await tx.objectStore('assets').delete(key);
+    for (const key of partKeys) await tx.objectStore('parts').delete(key);
+    await tx.objectStore('assemblies').delete(id);
     await tx.objectStore('projects').delete(id);
     await tx.done;
   }
@@ -160,6 +224,10 @@ export class Store {
     return asset;
   }
 
+  async getAsset(id: string): Promise<SpriteAsset | undefined> {
+    return this.db.get('assets', id);
+  }
+
   async listAssets(projectId: string): Promise<SpriteAsset[]> {
     const all = await this.db.getAllFromIndex('assets', 'by-project', projectId);
     return all.sort((a, b) => b.createdAt - a.createdAt);
@@ -169,11 +237,140 @@ export class Store {
     return this.db.countFromIndex('assets', 'by-project', projectId);
   }
 
+  async renameAsset(id: string, rawName: string): Promise<void> {
+    const asset = await this.db.get('assets', id);
+    if (!asset) throw new Error('Aset tidak ditemukan.');
+    asset.name = cleanName(rawName, 'Nama aset');
+    await this.db.put('assets', asset);
+    await this.touchProject(asset.projectId);
+  }
+
+  /** Menghapus aset beserta bagian-bagiannya, dan layer rakitan yang memakai bagian itu. */
   async deleteAsset(id: string): Promise<void> {
     const asset = await this.db.get('assets', id);
     if (!asset) return;
-    await this.db.delete('assets', id);
-    await this.touchProject(asset.projectId);
+    const partKeys = await this.db.getAllKeysFromIndex('parts', 'by-asset', id);
+    const tx = this.db.transaction(['assets', 'parts', 'assemblies', 'projects'], 'readwrite');
+    for (const key of partKeys) await tx.objectStore('parts').delete(key);
+    await tx.objectStore('assets').delete(id);
+    const remaining = new Set<string>(await tx.objectStore('parts').index('by-project').getAllKeys(asset.projectId));
+    const asm = await tx.objectStore('assemblies').get(asset.projectId);
+    if (asm) {
+      const pruned = pruneAssembly(asm, remaining);
+      if (pruned) await tx.objectStore('assemblies').put(pruned);
+    }
+    const project = await tx.objectStore('projects').get(asset.projectId);
+    if (project) {
+      project.updatedAt = Date.now();
+      await tx.objectStore('projects').put(project);
+    }
+    await tx.done;
+  }
+
+  // ---- Bagian (parts) hasil slicing ----
+
+  async listParts(projectId: string): Promise<Part[]> {
+    const all = await this.db.getAllFromIndex('parts', 'by-project', projectId);
+    return all.sort((a, b) => a.assetId.localeCompare(b.assetId) || a.order - b.order);
+  }
+
+  async listPartsByAsset(assetId: string): Promise<Part[]> {
+    const all = await this.db.getAllFromIndex('parts', 'by-asset', assetId);
+    return all.sort((a, b) => a.order - b.order);
+  }
+
+  async countPartsByAsset(assetId: string): Promise<number> {
+    return this.db.countFromIndex('parts', 'by-asset', assetId);
+  }
+
+  /**
+   * Mengganti seluruh bagian milik satu aset (hasil editing di Slicer).
+   * Bagian yang hilang dari daftar akan memangkas layer rakitan yang memakainya.
+   * Bagian dengan id yang sama dipertahankan sehingga layer tetap valid.
+   */
+  async replacePartsForAsset(assetId: string, parts: Part[]): Promise<void> {
+    const asset = await this.db.get('assets', assetId);
+    if (!asset) throw new Error('Aset tidak ditemukan.');
+    if (parts.length > MAX_PARTS_PER_ASSET) {
+      throw new Error(`Jumlah bagian melebihi batas ${MAX_PARTS_PER_ASSET}.`);
+    }
+    const seen = new Set<string>();
+    const clean: Part[] = parts.map((p, i) => {
+      if (seen.has(p.id)) throw new Error('Id bagian duplikat.');
+      seen.add(p.id);
+      if (![p.x, p.y, p.w, p.h].every(Number.isFinite) || p.w < 1 || p.h < 1) {
+        throw new Error(`Ukuran bagian "${p.name}" tidak valid.`);
+      }
+      if (p.x < 0 || p.y < 0 || p.x + p.w > asset.width || p.y + p.h > asset.height) {
+        throw new Error(`Bagian "${p.name}" berada di luar sprite sheet.`);
+      }
+      return {
+        ...p,
+        name: cleanName(p.name, 'Nama bagian'),
+        category: p.category.trim().slice(0, 40) || 'custom',
+        projectId: asset.projectId,
+        assetId,
+        order: i,
+      };
+    });
+
+    const oldKeys = await this.db.getAllKeysFromIndex('parts', 'by-asset', assetId);
+    const tx = this.db.transaction(['parts', 'assemblies', 'projects'], 'readwrite');
+    const partsStore = tx.objectStore('parts');
+    for (const key of oldKeys) await partsStore.delete(key);
+    for (const p of clean) await partsStore.put(p);
+    const valid = new Set<string>(await partsStore.index('by-project').getAllKeys(asset.projectId));
+    const asm = await tx.objectStore('assemblies').get(asset.projectId);
+    if (asm) {
+      const pruned = pruneAssembly(asm, valid);
+      if (pruned) await tx.objectStore('assemblies').put(pruned);
+    }
+    const project = await tx.objectStore('projects').get(asset.projectId);
+    if (project) {
+      project.updatedAt = Date.now();
+      await tx.objectStore('projects').put(project);
+    }
+    await tx.done;
+  }
+
+  async updatePart(id: string, patch: { name?: string; category?: string }): Promise<Part> {
+    const part = await this.db.get('parts', id);
+    if (!part) throw new Error('Bagian tidak ditemukan.');
+    if (patch.name !== undefined) part.name = cleanName(patch.name, 'Nama bagian');
+    if (patch.category !== undefined) part.category = patch.category.trim().slice(0, 40) || 'custom';
+    await this.db.put('parts', part);
+    await this.touchProject(part.projectId);
+    return part;
+  }
+
+  async deletePart(id: string): Promise<void> {
+    const part = await this.db.get('parts', id);
+    if (!part) return;
+    const tx = this.db.transaction(['parts', 'assemblies'], 'readwrite');
+    await tx.objectStore('parts').delete(id);
+    const valid = new Set<string>(await tx.objectStore('parts').index('by-project').getAllKeys(part.projectId));
+    const asm = await tx.objectStore('assemblies').get(part.projectId);
+    if (asm) {
+      const pruned = pruneAssembly(asm, valid);
+      if (pruned) await tx.objectStore('assemblies').put(pruned);
+    }
+    await tx.done;
+    await this.touchProject(part.projectId);
+  }
+
+  // ---- Rakitan karakter ----
+
+  async getAssembly(projectId: string): Promise<Assembly | undefined> {
+    return this.db.get('assemblies', projectId);
+  }
+
+  async saveAssembly(assembly: Assembly): Promise<void> {
+    const project = await this.db.get('projects', assembly.projectId);
+    if (!project) throw new Error('Proyek tidak ditemukan.');
+    const validParts = new Set<string>(await this.db.getAllKeysFromIndex('parts', 'by-project', assembly.projectId));
+    const layers = assembly.layers.filter((l) => validParts.has(l.partId));
+    await this.db.put('assemblies', { ...assembly, layers, updatedAt: Date.now() });
+    await this.touchProject(assembly.projectId);
   }
 
   // ---- Meta (mis. proyek terakhir untuk pemulihan sesi) ----

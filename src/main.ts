@@ -7,8 +7,11 @@ import { createRouter } from './router';
 import { getStatus, setStatus, subscribeStatus } from './status';
 import { homeView } from './views/home';
 import { libraryView } from './views/library';
+import { assemblyView } from './views/assembly';
+import { partsView } from './views/parts';
 import { projectsView } from './views/projects';
 import { settingsView } from './views/settings';
+import { slicerView } from './views/slicer';
 
 const CURRENT_PROJECT_KEY = 'currentProjectId';
 
@@ -16,7 +19,11 @@ const routes: Route[] = [
   { path: '/', label: 'Beranda', icon: '🏠', view: homeView },
   { path: '/proyek', label: 'Proyek', icon: '📁', view: projectsView },
   { path: '/pustaka', label: 'Pustaka', icon: '🖼️', view: libraryView },
+  { path: '/rakit', label: 'Rakit', icon: '🧩', view: assemblyView },
   { path: '/pengaturan', label: 'Pengaturan', icon: '⚙️', view: settingsView },
+  // Halaman yang dibuka dari Pustaka (tidak tampil di navigasi bawah).
+  { path: '/slicer', label: 'Slicer', icon: '✂️', view: slicerView, nav: false, parent: '/pustaka' },
+  { path: '/bagian', label: 'Bagian', icon: '🧱', view: partsView, nav: false, parent: '/pustaka' },
 ];
 
 function fatal(root: HTMLElement, message: string) {
@@ -95,7 +102,8 @@ async function boot() {
   window.addEventListener('online', () => setStatus({ online: true }));
   window.addEventListener('offline', () => setStatus({ online: false }));
 
-  const router = createRouter(routes, main, nav, (onLeave): AppContext => ({
+  const router = createRouter(routes, main, nav, (onLeave, query): AppContext => ({
+    query,
     store,
     getCurrentProjectId: () => currentProjectId,
     async setCurrentProjectId(id) {

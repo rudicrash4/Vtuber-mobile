@@ -8,6 +8,8 @@ export interface AppContext {
   /** Mendaftarkan pembersihan yang dijalankan saat berpindah halaman. */
   onLeave(fn: () => void): void;
   navigate(path: string): void;
+  /** Parameter query dari hash, mis. #/slicer?aset=ID */
+  query: URLSearchParams;
 }
 
 export type View = (ctx: AppContext) => HTMLElement | Promise<HTMLElement>;
@@ -17,4 +19,8 @@ export interface Route {
   label: string;
   icon: string;
   view: View;
+  /** false = tidak muncul di navigasi bawah (halaman yang dibuka dari halaman lain) */
+  nav?: boolean;
+  /** path item navigasi yang disorot saat halaman ini aktif */
+  parent?: string;
 }
