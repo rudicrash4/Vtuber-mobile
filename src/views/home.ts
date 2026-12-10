@@ -1,0 +1,107 @@
+import type { View } from '../context';
+import { h, formatDate } from '../dom';
+import { getStatus, subscribeStatus } from '../status';
+import { formatBytes } from '../validation';
+
+export const homeView: View = async (ctx) => {
+  const currentId = ctx.getCurrentProjectId();
+  const project = currentId ? await ctx.store.getProject(currentId) : undefined;
+  const assetCount = project ? await ctx.store.countAssets(project.id) : 0;
+
+  const projectCard = project
+    ? h(
+        'section',
+        { class: 'card' },
+        h('h2', {}, 'Proyek aktif'),
+        h('p', { class: 'big' }, project.name),
+        h(
+          'p',
+          { class: 'muted' },
+          `${assetCount} sprite sheet · diubah ${formatDate(project.updatedAt)}`,
+        ),
+        h(
+          'div',
+          { class: 'row' },
+          h('a', { class: 'btn primary', href: '#/pustaka' }, 'Buka pustaka aset'),
+          h('a', { class: 'btn', href: '#/proyek' }, 'Kelola proyek'),
+        ),
+      )
+    : h(
+        'section',
+        { class: 'card empty' },
+        h('h2', {}, 'Belum ada proyek aktif'),
+        h('p', { class: 'muted' }, 'Buat proyek pertama untuk mulai mengimpor sprite sheet.'),
+        h('a', { class: 'btn primary', href: '#/proyek' }, 'Buat proyek'),
+      );
+
+  const netValue = h('strong', {});
+  const offlineValue = h('strong', {});
+  const storageValue = h('strong', {}, 'memeriksa…');
+
+  function paintStatus() {
+    const s = getStatus();
+    netValue.textContent = s.online ? 'Online' : 'Offline';
+    offlineValue.textContent = s.swError
+      ? 'Gagal mendaftarkan cache'
+      : s.offlineReady
+        ? 'Siap offline'
+        : 'Belum siap (cache sedang disiapkan atau belum aktif)';
+  }
+  paintStatus();
+  ctx.onLeave(subscribeStatus(paintStatus));
+
+  if (navigator.storage?.estimate) {
+    navigator.storage
+      .estimate()
+      .then((e) => {
+        storageValue.textContent =
+          e.usage !== undefined && e.quota !== undefined
+            ? `${formatBytes(e.usage)} terpakai dari perkiraan kuota ${formatBytes(e.quota)}`
+            : 'Tidak tersedia';
+      })
+      .catch(() => {
+        storageValue.textContent = 'Tidak tersedia';
+      });
+  } else {
+    storageValue.textContent = 'Tidak didukung browser ini';
+  }
+
+  return h(
+    'div',
+    { class: 'stack' },
+    h('h1', {}, 'VTuber Studio Mobile'),
+    projectCard,
+    h(
+      'section',
+      { class: 'card' },
+      h('h2', {}, 'Status aplikasi'),
+      h('dl', { class: 'kv' },
+        h('dt', {}, 'Koneksi'), h('dd', {}, netValue),
+        h('dt', {}, 'Cache offline'), h('dd', {}, offlineValue),
+        h('dt', {}, 'Penyimpanan'), h('dd', {}, storageValue),
+      ),
+    ),
+    h(
+      'section',
+      { class: 'card warn' },
+      h('h2', {}, 'Data tersimpan di browser ini'),
+      h(
+        'p',
+        {},
+        'Proyek dan aset disimpan lokal di perangkat Anda. Menghapus data browser atau situs dapat menghapus proyek secara permanen.',
+      ),
+    ),
+    h(
+      'section',
+      { class: 'card' },
+      h('h2', {}, 'Status fitur'),
+      h(
+        'ul',
+        { class: 'plain' },
+        h('li', {}, '✅ Fase 1 — proyek, impor sprite sheet PNG, pustaka aset, PWA/offline'),
+        h('li', {}, '⏳ Sprite editor & slicing (Fase 2) — belum tersedia'),
+        h('li', {}, '⏳ Bone rigging, tracking, animasi, Live Studio, ekspor — belum tersedia'),
+      ),
+    ),
+  );
+};
