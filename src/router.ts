@@ -1,0 +1,72 @@
+import { h } from './dom';
+import type { AppContext, Route } from './context';
+
+/** Router berbasis hash (#/proyek) agar kompatibel dengan GitHub Pages tanpa rewrite server. */
+export function createRouter(
+  routes: Route[],
+  outlet: HTMLElement,
+  nav: HTMLElement,
+  makeCtx: (onLeave: (fn: () => void) => void) => AppContext,
+) {
+  let cleanups: Array<() => void> = [];
+  let renderId = 0;
+
+  function currentPath(): string {
+    const path = location.hash.replace(/^#/, '') || '/';
+    return routes.some((r) => r.path === path) ? path : '/';
+  }
+
+  function updateNav(path: string) {
+    nav.querySelectorAll('a').forEach((a) => {
+      const active = a.getAttribute('data-path') === path;
+      if (active) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    });
+  }
+
+  async function render() {
+    const id = ++renderId;
+    const path = currentPath();
+    cleanups.forEach((fn) => fn());
+    cleanups = [];
+    updateNav(path);
+    const route = routes.find((r) => r.path === path)!;
+    outlet.setAttribute('aria-busy', 'true');
+    try {
+      const ctx = makeCtx((fn) => cleanups.push(fn));
+      const el = await route.view(ctx);
+      if (id !== renderId) return; // navigasi lain sudah mengambil alih
+      outlet.replaceChildren(el);
+    } catch (err) {
+      if (id !== renderId) return;
+      const message = err instanceof Error ? err.message : String(err);
+      outlet.replaceChildren(
+        h(
+          'div',
+          { class: 'card error', role: 'alert' },
+          h('h3', {}, 'Terjadi kesalahan'),
+          h('p', {}, message),
+          h('a', { class: 'btn', href: '#/' }, 'Kembali ke Beranda'),
+        ),
+      );
+    } finally {
+      if (id === renderId) outlet.removeAttribute('aria-busy');
+    }
+    outlet.scrollTop = 0;
+    window.scrollTo(0, 0);
+  }
+
+  nav.replaceChildren(
+    ...routes.map((r) =>
+      h(
+        'a',
+        { href: `#${r.path}`, 'data-path': r.path, class: 'nav-item' },
+        h('span', { class: 'nav-icon', 'aria-hidden': 'true' }, r.icon),
+        h('span', {}, r.label),
+      ),
+    ),
+  );
+
+  window.addEventListener('hashchange', () => void render());
+  return { start: () => render(), render };
+}

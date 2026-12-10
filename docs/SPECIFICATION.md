@@ -176,7 +176,11 @@ Belum dikunci; kandidat:
 
 Pemilihan library final mempertimbangkan lisensi, ukuran unduhan, performa Android, kompatibilitas browser, dan dukungan offline. Tidak boleh ada ketergantungan CDN ketika offline aktif.
 
-Hosting dapat menggunakan static hosting atau server Python sederhana; Node.js bukan persyaratan server. Akses kamera memerlukan secure context (HTTPS atau localhost); HTTP biasa tidak boleh diasumsikan mendukung kamera.
+Hosting final hanya **GitHub Pages** (lihat bagian 11): situs statis tanpa server Python, VPS, atau backend runtime. Node.js hanya dipakai sebagai alat build di runner GitHub Actions, bukan runtime hosting dan bukan kebutuhan di perangkat pengguna. Akses kamera memerlukan secure context (HTTPS atau localhost); HTTPS dari GitHub Pages memenuhi syarat ini, tetapi HTTP biasa tidak boleh diasumsikan mendukung kamera.
+
+Catatan koreksi: kalimat sebelumnya yang menyebut "static hosting atau server Python sederhana" bertentangan dengan keputusan hosting di bagian 11 dan telah diganti. Bagian 11 adalah keputusan terbaru pengguna dan mengikat.
+
+Pilihan teknis Fase 1 (rekomendasi teknis, belum diuji di Android nyata): Vite + TypeScript sebagai build tool, `vite-plugin-pwa` (Workbox) untuk Service Worker dan manifest, `idb` sebagai pembungkus IndexedDB, Vitest untuk unit test. Seluruh dependency di-bundle ke build tanpa CDN. Renderer 2D (mis. PixiJS) dan library tracking dievaluasi pada fase yang membutuhkannya.
 
 ## 5. Kinerja dan kompatibilitas
 

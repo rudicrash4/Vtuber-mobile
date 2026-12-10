@@ -1,0 +1,77 @@
+name: Deploy ke GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Lint (typecheck)
+        run: npm run lint
+
+      - name: Unit test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Pastikan aset PWA terbentuk
+        run: |
+          test -f dist/index.html
+          test -f dist/manifest.webmanifest
+          test -f dist/sw.js
+
+      # Gagal di langkah ini bila Pages belum diaktifkan dengan Source: GitHub Actions.
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Verifikasi situs benar-benar dapat diakses
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          set -euo pipefail
+          echo "URL: $SITE_URL"
+          for path in "" "manifest.webmanifest" "sw.js" "icons/icon-192.png"; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --retry 6 --retry-delay 10 --retry-all-errors "${SITE_URL}${path}")
+            echo "${path:-/} -> HTTP $code"
+            test "$code" = "200"
+          done
+          curl -fsS "${SITE_URL}" | grep -q "VTuber Studio Mobile"
+          echo "Verifikasi HTTP berhasil."
