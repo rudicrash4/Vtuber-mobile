@@ -1,5 +1,6 @@
 import { h } from './dom';
 import type { AppContext, Route } from './context';
+import { icon } from './icons';
 
 /** Router berbasis hash (#/proyek) agar kompatibel dengan GitHub Pages tanpa rewrite server. */
 export function createRouter(
@@ -33,12 +34,15 @@ export function createRouter(
     cleanups = [];
     const route = routes.find((r) => r.path === path)!;
     updateNav(route.parent ?? path);
+    document.documentElement.classList.remove('immersive');
     outlet.setAttribute('aria-busy', 'true');
     try {
       const ctx = makeCtx((fn) => cleanups.push(fn), query);
       const el = await route.view(ctx);
       if (id !== renderId) return; // navigasi lain sudah mengambil alih
       outlet.replaceChildren(el);
+      // Halaman editor (workspace) memakai layar penuh tanpa topbar/navigasi bawah.
+      document.documentElement.classList.toggle('immersive', el.classList.contains('ws'));
     } catch (err) {
       if (id !== renderId) return;
       const message = err instanceof Error ? err.message : String(err);
@@ -63,7 +67,7 @@ export function createRouter(
       h(
         'a',
         { href: `#${r.path}`, 'data-path': r.path, class: 'nav-item' },
-        h('span', { class: 'nav-icon', 'aria-hidden': 'true' }, r.icon),
+        h('span', { class: 'nav-icon' }, icon(r.icon, { size: 22 })),
         h('span', {}, r.label),
       ),
     ),

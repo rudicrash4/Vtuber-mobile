@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { Assembly, Part } from './model';
+import { assertValidRig, pruneBindings, type Rig } from './rig';
 
 export interface Project {
   id: string;
@@ -41,10 +42,12 @@ interface StudioSchema extends DBSchema {
     indexes: { 'by-asset': string; 'by-project': string };
   };
   assemblies: { key: string; value: Assembly };
+  // v3 (Fase 3)
+  rigs: { key: string; value: Rig };
 }
 
 export const DB_NAME = 'vtuber-studio';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 export const MAX_NAME_LENGTH = 80;
 export const MAX_PARTS_PER_ASSET = 2000;
 
@@ -87,6 +90,9 @@ export class Store {
           parts.createIndex('by-asset', 'assetId');
           parts.createIndex('by-project', 'projectId');
           database.createObjectStore('assemblies', { keyPath: 'projectId' });
+        }
+        if (oldVersion < 3) {
+          database.createObjectStore('rigs', { keyPath: 'projectId' });
         }
       },
     });
@@ -151,13 +157,14 @@ export class Store {
     const assets = await this.db.getAllFromIndex('assets', 'by-project', id);
     const parts = await this.db.getAllFromIndex('parts', 'by-project', id);
     const assembly = await this.db.get('assemblies', id);
+    const rig = await this.db.get('rigs', id);
 
     const assetMap = new Map<string, string>();
     for (const a of assets) assetMap.set(a.id, crypto.randomUUID());
     const partMap = new Map<string, string>();
     for (const p of parts) partMap.set(p.id, crypto.randomUUID());
 
-    const tx = this.db.transaction(['projects', 'assets', 'parts', 'assemblies'], 'readwrite');
+    const tx = this.db.transaction(['projects', 'assets', 'parts', 'assemblies', 'rigs'], 'readwrite');
     await tx.objectStore('projects').put(copy);
     for (const asset of assets) {
       await tx.objectStore('assets').put({
@@ -186,6 +193,16 @@ export class Store {
         updatedAt: now,
       });
     }
+    if (rig) {
+      // id layer dan bone tidak berubah (unik per proyek), jadi ikatan tetap valid pada salinan.
+      await tx.objectStore('rigs').put({
+        ...rig,
+        projectId: copy.id,
+        bones: rig.bones.map((b) => ({ ...b })),
+        bindings: rig.bindings.map((b) => ({ ...b })),
+        updatedAt: now,
+      });
+    }
     await tx.done;
     return copy;
   }
@@ -193,10 +210,11 @@ export class Store {
   async deleteProject(id: string): Promise<void> {
     const assetKeys = await this.db.getAllKeysFromIndex('assets', 'by-project', id);
     const partKeys = await this.db.getAllKeysFromIndex('parts', 'by-project', id);
-    const tx = this.db.transaction(['projects', 'assets', 'parts', 'assemblies'], 'readwrite');
+    const tx = this.db.transaction(['projects', 'assets', 'parts', 'assemblies', 'rigs'], 'readwrite');
     for (const key of assetKeys) await tx.objectStore('assets').delete(key);
     for (const key of partKeys) await tx.objectStore('parts').delete(key);
     await tx.objectStore('assemblies').delete(id);
+    await tx.objectStore('rigs').delete(id);
     await tx.objectStore('projects').delete(id);
     await tx.done;
   }
@@ -371,6 +389,31 @@ export class Store {
     const layers = assembly.layers.filter((l) => validParts.has(l.partId));
     await this.db.put('assemblies', { ...assembly, layers, updatedAt: Date.now() });
     await this.touchProject(assembly.projectId);
+  }
+
+  // ---- Rig bone (Fase 3) ----
+
+  async getRig(projectId: string): Promise<Rig | undefined> {
+    return this.db.get('rigs', projectId);
+  }
+
+  /**
+   * Menyimpan rig. Hierarki divalidasi (tanpa induk hilang atau siklus) dan ikatan ke layer yang
+   * sudah tidak ada dibuang. Rig yang tidak valid ditolak dan tidak pernah disimpan.
+   */
+  async saveRig(rig: Rig): Promise<void> {
+    const project = await this.db.get('projects', rig.projectId);
+    if (!project) throw new Error('Proyek tidak ditemukan.');
+    assertValidRig(rig.bones, rig.bindings);
+    const assembly = await this.db.get('assemblies', rig.projectId);
+    const layerIds = new Set<string>((assembly?.layers ?? []).map((l) => l.id));
+    await this.db.put('rigs', {
+      ...rig,
+      bones: rig.bones.map((b) => ({ ...b })),
+      bindings: pruneBindings(rig.bindings, layerIds).map((b) => ({ ...b })),
+      updatedAt: Date.now(),
+    });
+    await this.touchProject(rig.projectId);
   }
 
   // ---- Meta (mis. proyek terakhir untuk pemulihan sesi) ----

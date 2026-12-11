@@ -134,3 +134,18 @@ export function clampScale(s: number): number {
   const sign = s < 0 ? -1 : 1;
   return sign * Math.min(20, Math.max(0.05, Math.abs(s)));
 }
+
+/**
+ * Memindahkan layer ke indeks array tertentu (0 = paling belakang). Indeks dibatasi ke rentang valid.
+ * Mengembalikan array yang sama bila tidak ada perubahan.
+ */
+export function moveLayerToIndex(layers: Layer[], id: string, index: number): Layer[] {
+  const from = layers.findIndex((l) => l.id === id);
+  if (from < 0 || layers.length < 2) return layers;
+  const to = Math.max(0, Math.min(layers.length - 1, Math.round(index)));
+  if (to === from) return layers;
+  const next = layers.slice();
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item);
+  return next;
+}

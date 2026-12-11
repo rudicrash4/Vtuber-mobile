@@ -197,7 +197,7 @@ Browser Android berbeda dalam dukungan kamera, mikrofon, WebGL, MediaRecorder, c
 
 1. Core PWA — dashboard, navigasi, IndexedDB, import gambar, Character Library, service worker.
 2. Sprite Editor — auto/manual slicing, Asset Manager, Character Assembly.
-3. Bone Editor — hierarchy, pivot, transform, auto-rig/manual rig, mesh opsional.
+3. Bone Editor — hierarchy, pivot, transform, auto-rig/manual rig, mesh opsional. (Rig kaku diimplementasikan di 0.3.0; mesh belum. Lihat docs/FASE-3.md.)
 4. Face & Body Tracking — kamera, landmark, kalibrasi, tracking test.
 5. Animation & Physics — real-time animation, preset manual, expression controls, mouth shapes, physics ringan.
 6. Live Studio & Overlay — compact studio, microphone indicator, background, recording, dua mode overlay lokal.
@@ -290,3 +290,16 @@ Bagian ini memperjelas dan, bila ada perbedaan, mengutamakan keputusan terbaru p
 - Penyimpanan project dan aset pengguna tetap lokal di browser (IndexedDB/Cache Storage); GitHub Pages bukan penyimpanan data pengguna dan tidak menjadi backend.
 - Deployment tidak boleh dinyatakan berhasil sebelum GitHub Actions sukses dan URL situs benar-benar diverifikasi.
 - Jangan mengubah repository private menjadi public atau mengubah billing/akses tanpa persetujuan eksplisit. Jika GitHub Pages tidak tersedia karena visibilitas, plan, atau kebijakan repository, laporkan hambatan dan minta keputusan pengguna; jangan pindah ke layanan lain secara otomatis.
+
+## 12. Keputusan Fase 3 (0.3.0)
+
+Label: **confirmed** = diminta pengguna; **rekomendasi teknis**; **asumsi**.
+
+- UI editor canvas-first dengan toolbar bawah tetap dan panel bottom sheet (ponsel) atau kolom kiri/kanan (>= 900 px) — **confirmed**.
+- Ikon SVG inline, tanpa emoji dan tanpa CDN ikon — **confirmed**.
+- Rig kaku sebagai default; mesh deformation opsional dan belum dibuat — **confirmed** (opsional); penundaan mesh adalah **rekomendasi teknis**.
+- Template rangka tidak mengunci proporsi/desain; rig dari nol harus bisa — **confirmed**. Proporsi template diturunkan dari kerangka sprite — **rekomendasi teknis**.
+- Auto-rig hanya draf dari kategori sprite; mapping dapat diperbaiki manual — **confirmed**.
+- Penyimpanan rig di IndexedDB v3 (store `rigs`, kunci `projectId`), dengan validasi hirarki saat simpan — **rekomendasi teknis**.
+- Satu layer terikat ke tepat satu bone (1:1); pose pratinjau tidak disimpan — **rekomendasi teknis / asumsi** untuk dikoreksi di Fase 5.
+

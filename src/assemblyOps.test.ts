@@ -5,6 +5,7 @@ import {
   expandSelection,
   groupLayers,
   insertByZ,
+  moveLayerToIndex,
   moveLayers,
   reorderLayer,
   repivot,
@@ -146,5 +147,19 @@ describe('clampScale', () => {
     expect(clampScale(0.0001)).toBe(0.05);
     expect(clampScale(-100)).toBe(-20);
     expect(clampScale(1.5)).toBe(1.5);
+  });
+});
+
+describe('moveLayerToIndex', () => {
+  it('memindahkan ke indeks tujuan', () => {
+    const layers = [L('a'), L('b'), L('c'), L('d')];
+    expect(ids(moveLayerToIndex(layers, 'a', 2))).toEqual(['b', 'c', 'a', 'd']);
+    expect(ids(moveLayerToIndex(layers, 'd', 0))).toEqual(['d', 'a', 'b', 'c']);
+  });
+  it('membatasi indeks dan mengabaikan id tak dikenal atau tanpa perubahan', () => {
+    const layers = [L('a'), L('b'), L('c')];
+    expect(ids(moveLayerToIndex(layers, 'a', 99))).toEqual(['b', 'c', 'a']);
+    expect(moveLayerToIndex(layers, 'b', 1)).toBe(layers);
+    expect(moveLayerToIndex(layers, 'zzz', 0)).toBe(layers);
   });
 });

@@ -1,3 +1,4 @@
+import { icon } from '../icons';
 import { CATEGORIES, categoryLabel } from '../categories';
 import type { View } from '../context';
 import { emptyState, h } from '../dom';
@@ -33,7 +34,7 @@ export const partsView: View = async (ctx) => {
     return h(
       'div',
       { class: 'stack' },
-      h('a', { class: 'muted', href: '#/pustaka' }, '← Pustaka'),
+      h('a', { class: 'btn small', href: '#/pustaka' }, icon('arrow-left', { size: 18 }), h('span', {}, 'Pustaka')),
       h('h1', {}, 'Bagian'),
       emptyState(
         'Belum ada bagian',
@@ -133,7 +134,7 @@ export const partsView: View = async (ctx) => {
   return h(
     'div',
     { class: 'stack' },
-    h('a', { class: 'muted', href: '#/pustaka' }, '← Pustaka'),
+    h('a', { class: 'btn small', href: '#/pustaka' }, icon('arrow-left', { size: 18 }), h('span', {}, 'Pustaka')),
     h('h1', {}, 'Bagian'),
     h('p', { class: 'muted' }, `Proyek: ${project.name} · ${parts.length} bagian`),
     msg,

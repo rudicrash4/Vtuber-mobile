@@ -5,6 +5,7 @@ import {
   expandSelection,
   groupLayers,
   insertByZ,
+  moveLayerToIndex,
   moveLayers,
   reorderLayer,
   repivot,
@@ -28,17 +29,20 @@ import {
   type Rect,
 } from '../geometry';
 import { History } from '../history';
+import { icon, type IconName } from '../icons';
+import { ALL_CATEGORIES, filterSort, matchesLayerFilter, matchesQuery, type LayerFilter, type PartSort } from '../listing';
 import { newLayerFromPart, type Layer, type LayerGroup, type Part } from '../model';
 import { suggestPlacement } from '../placement';
 import { alphaAt, loadSheet, partThumbnail, releaseSheets } from '../sheet';
+import { ibtn, lazyThumb, listToolbar, panelTitle, replaceKeepScroll, setPressed } from '../ui';
 import { Viewport, attachGestures } from '../viewport';
+import { createWorkspace } from '../workspace';
 
 interface State {
   layers: Layer[];
   groups: LayerGroup[];
 }
 type Tool = 'pilih' | 'pivot';
-type Tab = 'bagian' | 'layer' | 'transform';
 
 type Drag =
   | { kind: 'move'; startWorld: Point; ids: Set<string>; orig: Layer[] }
@@ -97,16 +101,16 @@ export const assemblyView: View = async (ctx) => {
   let selected = new Set<string>();
   let primary: string | null = null;
   let tool: Tool = 'pilih';
-  let tab: Tab = 'bagian';
+  let multi = false;
+  let listDirty = true;
+  let lastPrimary: string | null = null;
   let drag: Drag = null;
   const vp = new Viewport();
 
-  const msg = h('p', { class: 'msg', role: 'status', 'aria-live': 'polite' });
-  const say = (text: string, kind: 'ok' | 'err' = 'ok') => {
-    msg.textContent = text;
-    msg.className = `msg ${kind}`;
-  };
-  const saveState = h('span', { class: 'muted small', role: 'status' }, 'Tersimpan ✓');
+  const ws = createWorkspace({ title: `Rakit: ${project.name}`, backHref: '#/', backLabel: 'Kembali ke Beranda' });
+  ctx.onLeave(() => ws.dispose());
+  ws.setSave('saved');
+  const say = (text: string, kind: 'ok' | 'err' | 'info' = 'ok') => ws.toast(text, kind);
 
   // ---------- Pembantu data ----------
   const sizeOfLayer = (l: Layer) => {
@@ -136,9 +140,9 @@ export const assemblyView: View = async (ctx) => {
           groups: snapshot.groups,
           updatedAt: Date.now(),
         });
-        if (!dirty) saveState.textContent = 'Tersimpan ✓';
+        if (!dirty) ws.setSave('saved');
       } catch (err) {
-        saveState.textContent = 'Gagal menyimpan';
+        ws.setSave('error');
         say(err instanceof Error ? err.message : 'Gagal menyimpan rakitan.', 'err');
       }
     });
@@ -146,7 +150,7 @@ export const assemblyView: View = async (ctx) => {
   }
   function scheduleSave() {
     dirty = true;
-    saveState.textContent = 'Menyimpan…';
+    ws.setSave('saving');
     if (saveTimer !== undefined) window.clearTimeout(saveTimer);
     saveTimer = window.setTimeout(() => void flush(), 500);
   }
@@ -158,7 +162,10 @@ export const assemblyView: View = async (ctx) => {
     state = next;
     selected = new Set([...selected].filter((id) => state.layers.some((l) => l.id === id)));
     if (primary && !selected.has(primary)) primary = [...selected].pop() ?? null;
-    if (history.push(next)) scheduleSave();
+    if (history.push(next)) {
+      listDirty = true;
+      scheduleSave();
+    }
     syncUI();
   }
 
@@ -259,8 +266,9 @@ export const assemblyView: View = async (ctx) => {
       }
     },
     (w, hh) => fitView(w, hh),
+    (w, hh, pw, ph) => vp.panBy((w - pw) / 2, (hh - ph) / 2),
+    vp,
   );
-  stage.wrap.classList.add('tall');
   ctx.onLeave(() => stage.dispose());
 
   function contentBounds(): Rect {
@@ -331,7 +339,7 @@ export const assemblyView: View = async (ctx) => {
         const hit = hitLayer(world);
         if (!hit || hit.locked) return false;
         if (!selected.has(hit.id)) {
-          selected = new Set([hit.id]);
+          selected = multi ? new Set([...selected, hit.id]) : new Set([hit.id]);
           primary = hit.id;
           syncUI();
         } else {
@@ -401,8 +409,20 @@ export const assemblyView: View = async (ctx) => {
           return;
         }
         const hit = hitLayer(world);
-        selected = hit ? new Set([hit.id]) : new Set();
-        primary = hit?.id ?? null;
+        if (multi) {
+          if (hit) {
+            if (selected.has(hit.id)) {
+              selected.delete(hit.id);
+              if (primary === hit.id) primary = [...selected].pop() ?? null;
+            } else {
+              selected.add(hit.id);
+              primary = hit.id;
+            }
+          }
+        } else {
+          selected = hit ? new Set([hit.id]) : new Set();
+          primary = hit?.id ?? null;
+        }
         syncUI();
       },
     },
@@ -481,224 +501,321 @@ export const assemblyView: View = async (ctx) => {
     state = next;
     selected = new Set([...selected].filter((id) => state.layers.some((l) => l.id === id)));
     if (primary && !selected.has(primary)) primary = [...selected].pop() ?? null;
+    listDirty = true;
     scheduleSave();
     syncUI();
   }
 
   // ---------- Komponen UI ----------
-  const btnUndo = h('button', { class: 'btn', type: 'button', onclick: () => applyHistory(history.undo()) }, '↶ Undo');
-  const btnRedo = h('button', { class: 'btn', type: 'button', onclick: () => applyHistory(history.redo()) }, '↷ Redo');
-  const btnFit = h('button', { class: 'btn', type: 'button', onclick: () => fitView() }, 'Pas layar');
-  const btnAuto = h('button', { class: 'btn primary', type: 'button', onclick: autoArrange }, 'Susun otomatis');
+  const btnUndo = ibtn('undo', 'Urungkan (Undo)', () => applyHistory(history.undo()));
+  const btnRedo = ibtn('redo', 'Ulangi (Redo)', () => applyHistory(history.redo()));
+  ws.setHeaderActions([btnUndo, btnRedo]);
+  ws.setMenu([
+    { icon: 'fit', label: 'Pas layar', onClick: () => fitView() },
+    { icon: 'wand', label: 'Susun otomatis bagian yang belum ada', onClick: autoArrange },
+    { icon: 'bone', label: 'Bone Editor (rig)', href: '#/tulang' },
+    { icon: 'scissors', label: 'Slicer di Pustaka', href: '#/pustaka' },
+    { icon: 'list', label: 'Kelola semua bagian', href: '#/bagian' },
+    { icon: 'home', label: 'Beranda', href: '#/' },
+  ]);
+  ws.setCanvasOverlay([ibtn('fit', 'Pas layar', () => fitView())]);
+  ws.canvasHost.append(stage.wrap);
 
-  const toolRow = h('div', { class: 'seg', role: 'group', 'aria-label': 'Alat kanvas' });
+  const TOOL_HINT: Record<Tool, string> = {
+    pilih: 'Ketuk layer untuk memilih, seret untuk memindah. Seret bulatan ungu untuk memutar, kotak ungu untuk skala. Dua jari: geser dan zoom.',
+    pivot: 'Ketuk atau seret di kanvas untuk memindahkan pivot layer terpilih (tampilan layer tidak bergeser).',
+  };
   const toolBtns = new Map<Tool, HTMLButtonElement>();
-  for (const [id, label] of [['pilih', 'Pilih/Geser'], ['pivot', 'Atur pivot']] as Array<[Tool, string]>) {
-    const b = h('button', {
-      class: 'seg-btn',
-      type: 'button',
-      onclick: () => {
-        tool = id;
-        syncUI();
-      },
-    }, label);
-    toolBtns.set(id, b);
-    toolRow.append(b);
-  }
-  const toolHint = h('p', { class: 'muted small' });
-
-  const alignModes: Array<[AlignMode, string]> = [
-    ['left', 'Kiri'], ['hcenter', 'Tengah H'], ['right', 'Kanan'],
-    ['top', 'Atas'], ['vcenter', 'Tengah V'], ['bottom', 'Bawah'],
+  const toolDefs: Array<[Tool, IconName, string, string]> = [
+    ['pilih', 'cursor', 'Pilih', 'Pilih dan geser layer'],
+    ['pivot', 'pivot', 'Pivot', 'Atur pivot layer'],
   ];
-  const alignRow = h(
-    'div',
-    { class: 'row wrap', role: 'group', 'aria-label': 'Perataan' },
-    ...alignModes.map(([m, label]) => h('button', { class: 'btn small', type: 'button', onclick: () => doAlign(m) }, label)),
-  );
-
-  const tabBar = h('div', { class: 'seg', role: 'tablist' });
-  const tabBtns = new Map<Tab, HTMLButtonElement>();
-  for (const [id, label] of [['bagian', 'Bagian'], ['layer', 'Layer'], ['transform', 'Transform']] as Array<[Tab, string]>) {
-    const b = h('button', {
-      class: 'seg-btn',
-      type: 'button',
-      role: 'tab',
-      onclick: () => {
-        tab = id;
-        syncUI();
-      },
-    }, label);
-    tabBtns.set(id, b);
-    tabBar.append(b);
+  for (const [id, ic, text, label] of toolDefs) {
+    toolBtns.set(id, ibtn(ic, label, () => {
+      tool = id;
+      say(TOOL_HINT[id], 'info');
+      syncUI();
+    }, { cls: 'tool-btn', text, pressed: id === tool }));
   }
-  const panel = h('section', { class: 'card stack' });
+  const btnMulti = ibtn('check-square', 'Pilih banyak layer (ketuk untuk menambah atau mengurangi)', () => {
+    multi = !multi;
+    say(multi ? 'Mode pilih banyak: ketuk layer di kanvas atau daftar untuk menambah/mengurangi pilihan.' : 'Mode pilih satu.', 'info');
+    syncUI();
+  }, { cls: 'tool-btn', text: 'Banyak', pressed: false });
+  ws.setTools([...toolBtns.values(), btnMulti]);
 
-  // --- tab Bagian ---
-  function renderPartsTab(): HTMLElement {
-    const root = h('div', { class: 'stack' });
-    const inAsm = new Map<string, number>();
-    for (const l of state.layers) inAsm.set(l.partId, (inAsm.get(l.partId) ?? 0) + 1);
+  // ---------- Panel Bagian ----------
+  let pQuery = '';
+  let pCat = ALL_CATEGORIES;
+  let pSort: PartSort = 'urut';
 
-    const known = new Set(CATEGORIES.map((c) => c.id as string));
-    const groups: Array<{ id: string; label: string; items: Part[] }> = CATEGORIES.map((c) => ({
-      id: c.id,
-      label: c.label,
-      items: parts.filter((p) => p.category === c.id),
-    }));
-    const unknownCats = [...new Set(parts.map((p) => p.category).filter((c) => !known.has(c)))];
-    for (const cat of unknownCats) {
-      groups.push({ id: cat, label: categoryLabel(cat), items: parts.filter((p) => p.category === cat) });
+  const pCatSel = h(
+    'select',
+    { 'aria-label': 'Filter kategori bagian' },
+    h('option', { value: ALL_CATEGORIES }, 'Semua kategori'),
+    ...CATEGORIES.map((c) => h('option', { value: c.id }, c.label)),
+  );
+  const pSortSel = h(
+    'select',
+    { 'aria-label': 'Urutkan bagian' },
+    h('option', { value: 'urut' }, 'Urutan baca'),
+    h('option', { value: 'nama' }, 'Nama A-Z'),
+    h('option', { value: 'ukuran' }, 'Ukuran terbesar'),
+    h('option', { value: 'kategori' }, 'Kategori'),
+  );
+  const pBar = listToolbar({
+    placeholder: 'Cari bagian',
+    onSearch: (v) => {
+      pQuery = v;
+      renderParts();
+    },
+    filters: [pCatSel, pSortSel],
+    actions: [ibtn('wand', 'Susun otomatis bagian yang belum ada', autoArrange)],
+  });
+  pCatSel.addEventListener('change', () => {
+    pCat = pCatSel.value;
+    pBar.setFilterActive(pCat !== ALL_CATEGORIES || pSort !== 'urut');
+    renderParts();
+  });
+  pSortSel.addEventListener('change', () => {
+    pSort = pSortSel.value as PartSort;
+    pBar.setFilterActive(pCat !== ALL_CATEGORIES || pSort !== 'urut');
+    renderParts();
+  });
+  const pCount = h('p', { class: 'list-meta', role: 'status' });
+  const pList = h('div', { class: 'panel-scroll', role: 'list', 'aria-label': 'Daftar bagian' });
+
+  const partsPanel = h('div', { class: 'panel' }, pBar.el, pList);
+
+  function renderParts() {
+    const counts = new Map<string, number>();
+    for (const l of state.layers) counts.set(l.partId, (counts.get(l.partId) ?? 0) + 1);
+    const view = filterSort(parts, { query: pQuery, category: pCat, sort: pSort });
+    pCount.textContent = view.length === parts.length ? `${parts.length} bagian` : `${view.length} dari ${parts.length} bagian`;
+    if (view.length === 0) {
+      replaceKeepScroll(pList, [pCount, h('p', { class: 'empty-note' }, 'Tidak ada bagian yang cocok dengan pencarian atau filter.')]);
+      return;
     }
-
-    const emptySlots = CATEGORIES.filter(
-      (c) => !['custom', 'accessory', 'hair_side'].includes(c.id) && !parts.some((p) => p.category === c.id),
-    ).map((c) => c.label);
-    root.append(
-      h(
-        'p',
-        { class: 'muted small' },
-        'Ketuk Tambah untuk menaruh bagian ke kanvas. Slot boleh kosong. Atur kategori di halaman Bagian.',
-      ),
-    );
-    if (emptySlots.length) root.append(h('p', { class: 'muted small' }, `Slot tanpa bagian: ${emptySlots.join(', ')}.`));
-
-    for (const g of groups) {
-      if (g.items.length === 0) continue;
-      root.append(h('h3', {}, g.label));
-      for (const part of g.items) {
+    replaceKeepScroll(pList, [
+      pCount,
+      ...view.map((part) => {
         const bmp = bitmaps.get(part.assetId);
-        const count = inAsm.get(part.id) ?? 0;
-        root.append(
+        const n = counts.get(part.id) ?? 0;
+        const thumb = h('div', { class: 'thumb tiny' });
+        if (bmp) lazyThumb(thumb, () => partThumbnail(bmp, part, 36), pList);
+        return h(
+          'div',
+          { class: 'item', role: 'listitem' },
+          thumb,
           h(
             'div',
-            { class: 'list-row static' },
-            h('div', { class: 'thumb tiny' }, bmp ? partThumbnail(bmp, part, 36) : null),
-            h('span', { class: 'grow' }, part.name),
-            h('span', { class: 'muted small' }, count ? `di rakitan ×${count}` : ''),
-            h('button', { class: 'btn small', type: 'button', onclick: () => addPart(part) }, 'Tambah'),
+            { class: 'main' },
+            h('span', { class: 'name' }, part.name),
+            h('span', { class: 'sub' }, `${categoryLabel(part.category)}${n ? ` · di rakitan ×${n}` : ''}`),
           ),
+          ibtn('plus', `Tambah ${part.name} ke kanvas`, () => addPart(part), { cls: 'sm' }),
         );
+      }),
+    ]);
+  }
+
+  // ---------- Panel Layer ----------
+  let lQuery = '';
+  let lStatus: LayerFilter = 'semua';
+  let lCat = ALL_CATEGORIES;
+  const layerRows = new Map<string, HTMLElement>();
+
+  const lStatusSel = h(
+    'select',
+    { 'aria-label': 'Filter status layer' },
+    h('option', { value: 'semua' }, 'Semua layer'),
+    h('option', { value: 'terlihat' }, 'Terlihat'),
+    h('option', { value: 'tersembunyi' }, 'Tersembunyi'),
+    h('option', { value: 'terkunci' }, 'Terkunci'),
+    h('option', { value: 'berkelompok' }, 'Berkelompok'),
+  );
+  const lCatSel = h(
+    'select',
+    { 'aria-label': 'Filter kategori layer' },
+    h('option', { value: ALL_CATEGORIES }, 'Semua kategori'),
+    ...CATEGORIES.map((c) => h('option', { value: c.id }, c.label)),
+  );
+  const lBar = listToolbar({
+    placeholder: 'Cari layer',
+    onSearch: (v) => {
+      lQuery = v;
+      lBar.setFilterActive(lStatus !== 'semua' || lCat !== ALL_CATEGORIES);
+      renderLayers();
+      markSelection(false);
+    },
+    filters: [lStatusSel, lCatSel],
+  });
+  lStatusSel.addEventListener('change', () => {
+    lStatus = lStatusSel.value as LayerFilter;
+    lBar.setFilterActive(lStatus !== 'semua' || lCat !== ALL_CATEGORIES);
+    renderLayers();
+    markSelection(false);
+  });
+  lCatSel.addEventListener('change', () => {
+    lCat = lCatSel.value;
+    lBar.setFilterActive(lStatus !== 'semua' || lCat !== ALL_CATEGORIES);
+    renderLayers();
+    markSelection(false);
+  });
+  const lCount = h('p', { class: 'list-meta', role: 'status' });
+  const lList = h('div', { class: 'panel-scroll', role: 'list', 'aria-label': 'Daftar layer, dari depan ke belakang' });
+  const layersPanel = h('div', { class: 'panel' }, lBar.el, lList);
+
+  function selectLayerFromList(id: string) {
+    if (multi) {
+      if (selected.has(id)) {
+        selected.delete(id);
+        if (primary === id) primary = [...selected].pop() ?? null;
+      } else {
+        selected.add(id);
+        primary = id;
+      }
+    } else {
+      selected = new Set([id]);
+      primary = id;
+    }
+    const l = layerById(id);
+    const size = l && sizeOfLayer(l);
+    if (l && size && selected.has(id)) {
+      const b = layerBounds(transformOf(l, size));
+      const s = stage.size();
+      const a = vp.worldToScreen({ x: b.x, y: b.y });
+      const e = vp.worldToScreen({ x: b.x + b.w, y: b.y + b.h });
+      if (a.x < 0 || a.y < 0 || e.x > s.w || e.y > s.h) {
+        vp.panBy(s.w / 2 - (a.x + e.x) / 2, s.h / 2 - (a.y + e.y) / 2);
       }
     }
-    return root;
+    syncUI();
   }
 
-  // --- tab Layer ---
-  function renderLayersTab(): HTMLElement {
-    const root = h('div', { class: 'stack' });
-    if (state.layers.length === 0) {
-      root.append(h('p', { class: 'muted' }, 'Rakitan masih kosong. Tambahkan bagian dari tab Bagian atau tekan Susun otomatis.'));
-      return root;
-    }
-    const groupName = new Map(state.groups.map((g) => [g.id, g.name]));
-
-    for (const g of state.groups) {
-      const members = state.layers.filter((l) => l.groupId === g.id);
-      const allVisible = members.every((l) => l.visible);
-      root.append(
-        h(
-          'div',
-          { class: 'list-row static group' },
-          h('span', { class: 'grow' }, `Kelompok: ${g.name} (${members.length})`),
-          h('button', {
-            class: 'btn small',
-            type: 'button',
-            'aria-label': `Tampilkan/sembunyikan kelompok ${g.name}`,
-            onclick: () => commit({ ...state, layers: setGroupVisible(state.layers, g.id, !allVisible) }),
-          }, allVisible ? '👁 Sembunyikan' : '🚫 Tampilkan'),
-        ),
-      );
-    }
-
-    // Tampilkan dari depan ke belakang.
-    for (const l of [...state.layers].reverse()) {
-      const isSel = selected.has(l.id);
-      const check = h('input', { type: 'checkbox', 'aria-label': `Pilih ${partName(l)}` });
-      check.checked = isSel;
-      check.addEventListener('change', () => {
-        if (check.checked) {
-          selected.add(l.id);
-          primary = l.id;
-        } else {
-          selected.delete(l.id);
-          if (primary === l.id) primary = [...selected].pop() ?? null;
+  /** Reorder dengan seret pegangan: mengubah urutan layer (daftar ditampilkan dari depan ke belakang). */
+  function startReorder(e: PointerEvent, grip: HTMLElement, id: string) {
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    const ids = [...layerRows.keys()];
+    const rows = ids.map((i) => layerRows.get(i)!);
+    const dragRow = layerRows.get(id)!;
+    dragRow.classList.add('dragging');
+    let slot = ids.indexOf(id);
+    const clear = () => rows.forEach((r) => r.classList.remove('drop-before', 'drop-after'));
+    const move = (ev: PointerEvent) => {
+      const box = lList.getBoundingClientRect();
+      if (ev.clientY < box.top + 36) lList.scrollTop -= 12;
+      else if (ev.clientY > box.bottom - 36) lList.scrollTop += 12;
+      slot = rows.length;
+      for (let i = 0; i < rows.length; i++) {
+        const rr = rows[i].getBoundingClientRect();
+        if (ev.clientY < rr.top + rr.height / 2) {
+          slot = i;
+          break;
         }
-        syncUI();
-      });
-      root.append(
-        h(
-          'div',
-          { class: `list-row static${isSel ? ' on' : ''}` },
-          check,
-          h('button', {
-            class: 'link-btn grow',
-            type: 'button',
-            onclick: () => {
-              selected = new Set([l.id]);
-              primary = l.id;
-              syncUI();
-            },
-          }, `${partName(l)}${l.groupId ? ` · ${groupName.get(l.groupId) ?? ''}` : ''}`),
-          h('button', {
-            class: 'icon-btn',
-            type: 'button',
-            'aria-label': l.visible ? `Sembunyikan ${partName(l)}` : `Tampilkan ${partName(l)}`,
-            onclick: () => updateLayer(l.id, { visible: !l.visible }),
-          }, l.visible ? '👁' : '🚫'),
-          h('button', {
-            class: 'icon-btn',
-            type: 'button',
-            'aria-label': l.locked ? `Buka kunci ${partName(l)}` : `Kunci ${partName(l)}`,
-            onclick: () => updateLayer(l.id, { locked: !l.locked }),
-          }, l.locked ? '🔒' : '🔓'),
-          h('button', {
-            class: 'icon-btn',
-            type: 'button',
-            'aria-label': `Maju satu lapis ${partName(l)}`,
-            onclick: () => commit({ ...state, layers: reorderLayer(state.layers, l.id, 'maju') }),
-          }, '▲'),
-          h('button', {
-            class: 'icon-btn',
-            type: 'button',
-            'aria-label': `Mundur satu lapis ${partName(l)}`,
-            onclick: () => commit({ ...state, layers: reorderLayer(state.layers, l.id, 'mundur') }),
-          }, '▼'),
-        ),
-      );
-    }
-
-    const canGroup = selected.size >= 2;
-    const canUngroup = state.layers.some((l) => selected.has(l.id) && l.groupId);
-    root.append(
-      h(
-        'div',
-        { class: 'row wrap' },
-        h('button', {
-          class: 'btn',
-          type: 'button',
-          disabled: !canGroup,
-          onclick: () => {
-            const name = window.prompt('Nama kelompok:', `Grup ${state.groups.length + 1}`);
-            if (name === null || !name.trim()) return;
-            const out = groupLayers(state.layers, state.groups, selected, name.trim().slice(0, 40), crypto.randomUUID());
-            commit(out);
-            say('Layer dikelompokkan. Menggeser satu anggota menggeser seluruh kelompok.');
-          },
-        }, 'Kelompokkan terpilih'),
-        h('button', {
-          class: 'btn',
-          type: 'button',
-          disabled: !canUngroup,
-          onclick: () => commit(ungroupLayers(state.layers, state.groups, selected)),
-        }, 'Lepas kelompok'),
-        h('button', { class: 'btn danger', type: 'button', disabled: selected.size === 0, onclick: deleteSelected }, 'Hapus layer terpilih'),
-      ),
-    );
-    return root;
+      }
+      clear();
+      if (slot < rows.length) rows[slot].classList.add('drop-before');
+      else rows[rows.length - 1].classList.add('drop-after');
+    };
+    const finish = (ev: PointerEvent, cancel: boolean) => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', up);
+      grip.removeEventListener('pointercancel', cancelFn);
+      if (grip.hasPointerCapture(ev.pointerId)) grip.releasePointerCapture(ev.pointerId);
+      clear();
+      dragRow.classList.remove('dragging');
+      if (cancel) return;
+      const from = ids.indexOf(id);
+      let to = slot;
+      if (to > from) to -= 1;
+      if (to === from) return;
+      commit({ ...state, layers: moveLayerToIndex(state.layers, id, state.layers.length - 1 - to) });
+    };
+    const up = (ev: PointerEvent) => finish(ev, false);
+    const cancelFn = (ev: PointerEvent) => finish(ev, true);
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up);
+    grip.addEventListener('pointercancel', cancelFn);
   }
 
-  // --- tab Transform ---
+  function renderLayers() {
+    layerRows.clear();
+    const groupName = new Map(state.groups.map((g) => [g.id, g.name]));
+    const filtered = lStatus !== 'semua' || lQuery.trim() !== '' || lCat !== ALL_CATEGORIES;
+    const view = [...state.layers].reverse().filter((l) => {
+      const p = partById.get(l.partId);
+      return (
+        matchesLayerFilter(l, lStatus) &&
+        matchesQuery(p?.name ?? '', lQuery) &&
+        (lCat === ALL_CATEGORIES || p?.category === lCat)
+      );
+    });
+    lCount.textContent = filtered
+      ? `${view.length} dari ${state.layers.length} layer. Urutan hanya bisa diubah tanpa filter.`
+      : `${state.layers.length} layer, dari depan ke belakang`;
+    if (state.layers.length === 0) {
+      replaceKeepScroll(lList, [
+        h('p', { class: 'empty-note' }, 'Rakitan masih kosong. Tambahkan bagian dari panel Bagian atau tekan Susun otomatis.'),
+      ]);
+      return;
+    }
+    if (view.length === 0) {
+      replaceKeepScroll(lList, [lCount, h('p', { class: 'empty-note' }, 'Tidak ada layer yang cocok dengan pencarian atau filter.')]);
+      return;
+    }
+    replaceKeepScroll(lList, [
+      lCount,
+      ...view.map((l) => {
+        const part = partById.get(l.partId);
+        const bmp = part && bitmaps.get(part.assetId);
+        const thumb = h('div', { class: 'thumb tiny' });
+        if (part && bmp) lazyThumb(thumb, () => partThumbnail(bmp, part, 36), lList);
+        const name = partName(l);
+        const grip = ibtn('grip', filtered ? 'Urutan tidak bisa diubah saat filter aktif' : `Seret untuk mengubah urutan ${name}`, undefined, {
+          cls: 'sm grip',
+          disabled: filtered,
+        });
+        if (!filtered) grip.addEventListener('pointerdown', (e) => startReorder(e, grip, l.id));
+        const gname = l.groupId ? groupName.get(l.groupId) ?? 'kelompok' : '';
+        const row = h(
+          'div',
+          { class: `item${l.visible ? '' : ' dim'}`, role: 'listitem', 'data-id': l.id },
+          grip,
+          thumb,
+          h(
+            'button',
+            { type: 'button', class: 'main', 'aria-label': `Pilih ${name}`, onclick: () => selectLayerFromList(l.id) },
+            h('span', { class: 'name' }, name),
+            h(
+              'span',
+              { class: 'sub' },
+              part ? categoryLabel(part.category) : '',
+              l.groupId ? h('span', { class: 'badge-sm' }, ' · ', icon('group', { size: 12 }), ` ${gname}`) : null,
+            ),
+          ),
+          ibtn(l.visible ? 'eye' : 'eye-off', l.visible ? `Sembunyikan ${name}` : `Tampilkan ${name}`, () => updateLayer(l.id, { visible: !l.visible }), { cls: 'sm' }),
+          ibtn(l.locked ? 'lock' : 'unlock', l.locked ? `Buka kunci ${name}` : `Kunci ${name}`, () => updateLayer(l.id, { locked: !l.locked }), { cls: 'sm' }),
+        );
+        layerRows.set(l.id, row);
+        return row;
+      }),
+    ]);
+  }
+
+  function markSelection(scroll: boolean) {
+    for (const [id, row] of layerRows) {
+      row.classList.toggle('on', selected.has(id));
+      if (id === primary) row.setAttribute('aria-current', 'true');
+      else row.removeAttribute('aria-current');
+    }
+    if (scroll && primary && ws.isPanelVisible('layer')) {
+      layerRows.get(primary)?.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  // ---------- Panel Properti ----------
   function numField(
     label: string,
     value: number,
@@ -727,91 +844,131 @@ export const assemblyView: View = async (ctx) => {
     return h('label', { class: 'field' }, h('span', {}, label), input);
   }
 
-  function renderTransformTab(): HTMLElement {
+  const inspScroll = h('div', { class: 'panel-scroll' });
+  const inspPanel = h('div', { class: 'panel' }, inspScroll);
+  const order = (id: string, m: 'maju' | 'mundur' | 'depan' | 'belakang') =>
+    commit({ ...state, layers: reorderLayer(state.layers, id, m) });
+
+  function renderInspector() {
     const l = primaryLayer();
     const size = l && sizeOfLayer(l);
-    if (!l || !size) {
-      return h('p', { class: 'muted' }, 'Pilih satu layer di kanvas atau di tab Layer untuk mengatur transformnya.');
+    if (selected.size === 0 || !l || !size) {
+      replaceKeepScroll(inspScroll, [
+        h('p', { class: 'empty-note' }, 'Belum ada layer terpilih. Ketuk layer di kanvas atau pilih dari panel Layer. Aktifkan "Banyak" untuk memilih lebih dari satu.'),
+      ]);
+      return;
     }
     const lock = l.locked;
-    const deg = (((l.rotation * 180) / Math.PI + 180) % 360 + 360) % 360 - 180;
-    const root = h('div', { class: 'stack' }, h('h3', {}, partName(l)));
-    if (lock) root.append(h('p', { class: 'msg err' }, 'Layer terkunci. Buka kunci di tab Layer untuk mengubah.'));
-    root.append(
+    const deg = ((((l.rotation * 180) / Math.PI + 180) % 360) + 360) % 360 - 180;
+    const many = selected.size > 1;
+    const canUngroup = state.layers.some((x) => selected.has(x.id) && x.groupId);
+    const group = l.groupId ? state.groups.find((g) => g.id === l.groupId) : undefined;
+    const nodes: Node[] = [
+      h('h3', {}, many ? `${selected.size} layer dipilih (utama: ${partName(l)})` : partName(l)),
+      h(
+        'div',
+        { class: 'btn-grid' },
+        ibtn(l.visible ? 'eye' : 'eye-off', l.visible ? 'Sembunyikan layer' : 'Tampilkan layer', () => updateLayer(l.id, { visible: !l.visible }), { text: l.visible ? 'Terlihat' : 'Tersembunyi' }),
+        ibtn(lock ? 'lock' : 'unlock', lock ? 'Buka kunci layer' : 'Kunci layer', () => updateLayer(l.id, { locked: !lock }), { text: lock ? 'Terkunci' : 'Kunci' }),
+        ibtn('trash', 'Hapus layer terpilih dari rakitan', deleteSelected, { text: 'Hapus', cls: 'danger' }),
+      ),
+    ];
+    if (lock) nodes.push(h('p', { class: 'msg err' }, 'Layer terkunci. Buka kunci untuk mengubah transform.'));
+    if (many) {
+      nodes.push(
+        panelTitle('Ratakan'),
+        h(
+          'div',
+          { class: 'btn-grid six', role: 'group', 'aria-label': 'Perataan' },
+          ...([
+            ['left', 'align-left', 'Rata kiri'], ['hcenter', 'align-hcenter', 'Tengah horizontal'], ['right', 'align-right', 'Rata kanan'],
+            ['top', 'align-top', 'Rata atas'], ['vcenter', 'align-vcenter', 'Tengah vertikal'], ['bottom', 'align-bottom', 'Rata bawah'],
+          ] as Array<[AlignMode, IconName, string]>).map(([m, ic, label]) => ibtn(ic, label, () => doAlign(m))),
+        ),
+      );
+    }
+    nodes.push(
+      panelTitle('Transform'),
       h(
         'div',
         { class: 'fields' },
         numField('Posisi X', l.x, (v) => updateLayer(l.id, { x: v }), { disabled: lock }),
         numField('Posisi Y', l.y, (v) => updateLayer(l.id, { y: v }), { disabled: lock }),
         numField('Rotasi (°)', deg, (v) => updateLayer(l.id, { rotation: (v * Math.PI) / 180 }), { disabled: lock }),
+        numField('Opasitas (%)', l.opacity * 100, (v) => updateLayer(l.id, { opacity: Math.min(1, Math.max(0, v / 100)) }), { min: 0, max: 100, disabled: lock }),
         numField('Skala X', l.scaleX, (v) => updateLayer(l.id, { scaleX: clampScale(v) }), { step: 0.05, disabled: lock }),
         numField('Skala Y', l.scaleY, (v) => updateLayer(l.id, { scaleY: clampScale(v) }), { step: 0.05, disabled: lock }),
-        numField('Opasitas (%)', l.opacity * 100, (v) => updateLayer(l.id, { opacity: Math.min(1, Math.max(0, v / 100)) }), {
-          min: 0, max: 100, disabled: lock,
-        }),
         numField('Pivot X (px)', l.pivotX, (v) => updateLayer(l.id, repivot(l, size, v, l.pivotY)), { disabled: lock }),
         numField('Pivot Y (px)', l.pivotY, (v) => updateLayer(l.id, repivot(l, size, l.pivotX, v)), { disabled: lock }),
       ),
       h(
         'div',
-        { class: 'row wrap' },
-        h('button', {
-          class: 'btn', type: 'button', disabled: lock,
-          onclick: () => updateLayer(l.id, repivot(l, size, size.w / 2, size.h / 2)),
-        }, 'Pivot ke tengah'),
-        h('button', {
-          class: 'btn', type: 'button', disabled: lock,
-          onclick: () => updateLayer(l.id, { rotation: 0, scaleX: 1, scaleY: 1 }),
-        }, 'Reset rotasi & skala'),
-        h('button', {
-          class: 'btn', type: 'button', disabled: lock,
-          onclick: () => updateLayer(l.id, { scaleX: -l.scaleX }),
-        }, 'Cerminkan'),
+        { class: 'btn-grid' },
+        ibtn('pivot', 'Pivot ke tengah bagian', () => updateLayer(l.id, repivot(l, size, size.w / 2, size.h / 2)), { text: 'Pivot tengah', disabled: lock }),
+        ibtn('rotate', 'Reset rotasi dan skala', () => updateLayer(l.id, { rotation: 0, scaleX: 1, scaleY: 1 }), { text: 'Reset', disabled: lock }),
+        ibtn('flip', 'Cerminkan horizontal', () => updateLayer(l.id, { scaleX: -l.scaleX }), { text: 'Cermin', disabled: lock }),
       ),
+      panelTitle('Urutan lapisan'),
       h(
         'div',
-        { class: 'row wrap' },
-        h('button', { class: 'btn', type: 'button', onclick: () => commit({ ...state, layers: reorderLayer(state.layers, l.id, 'depan') }) }, 'Ke paling depan'),
-        h('button', { class: 'btn', type: 'button', onclick: () => commit({ ...state, layers: reorderLayer(state.layers, l.id, 'belakang') }) }, 'Ke paling belakang'),
+        { class: 'btn-grid four' },
+        ibtn('arrow-up', 'Maju satu lapis', () => order(l.id, 'maju'), { text: 'Maju' }),
+        ibtn('arrow-down', 'Mundur satu lapis', () => order(l.id, 'mundur'), { text: 'Mundur' }),
+        ibtn('chevron-up', 'Ke paling depan', () => order(l.id, 'depan'), { text: 'Depan' }),
+        ibtn('chevron-down', 'Ke paling belakang', () => order(l.id, 'belakang'), { text: 'Belakang' }),
+      ),
+      panelTitle('Kelompok'),
+      h(
+        'div',
+        { class: 'btn-grid' },
+        ibtn('group', 'Kelompokkan layer terpilih', groupSelected, { text: 'Kelompokkan', disabled: !many }),
+        ibtn('ungroup', 'Lepas dari kelompok', () => commit(ungroupLayers(state.layers, state.groups, selected)), { text: 'Lepas', disabled: !canUngroup }),
+        group
+          ? ibtn('eye', `Tampilkan atau sembunyikan kelompok ${group.name}`, () => {
+              const members = state.layers.filter((x) => x.groupId === group.id);
+              commit({ ...state, layers: setGroupVisible(state.layers, group.id, !members.every((x) => x.visible)) });
+            }, { text: 'Tampil/sembunyi' })
+          : null,
       ),
     );
-    return root;
+    if (group) nodes.push(h('p', { class: 'muted small' }, `Kelompok: ${group.name}. Menggeser satu anggota menggeser seluruh kelompok.`));
+    replaceKeepScroll(inspScroll, nodes);
+  }
+
+  function groupSelected() {
+    const name = window.prompt('Nama kelompok:', `Grup ${state.groups.length + 1}`);
+    if (name === null || !name.trim()) return;
+    commit(groupLayers(state.layers, state.groups, selected, name.trim().slice(0, 40), crypto.randomUUID()));
+    say('Layer dikelompokkan. Menggeser satu anggota menggeser seluruh kelompok.');
   }
 
   function syncUI() {
     btnUndo.disabled = !history.canUndo;
     btnRedo.disabled = !history.canRedo;
-    for (const [id, b] of toolBtns) {
-      b.classList.toggle('on', tool === id);
-      b.setAttribute('aria-pressed', String(tool === id));
+    for (const [id, b] of toolBtns) setPressed(b, tool === id);
+    setPressed(btnMulti, multi);
+    if (listDirty) {
+      listDirty = false;
+      renderParts();
+      renderLayers();
     }
-    toolHint.textContent =
-      tool === 'pilih'
-        ? 'Ketuk layer untuk memilih, seret untuk memindah. Seret bulatan ungu untuk memutar, kotak ungu untuk skala. Dua jari: geser dan zoom.'
-        : 'Ketuk atau seret di kanvas untuk memindahkan pivot layer terpilih (tampilan layer tidak bergeser).';
-    alignRow.hidden = selected.size < 2;
-    for (const [id, b] of tabBtns) {
-      b.classList.toggle('on', tab === id);
-      b.setAttribute('aria-selected', String(tab === id));
-    }
-    panel.replaceChildren(tab === 'bagian' ? renderPartsTab() : tab === 'layer' ? renderLayersTab() : renderTransformTab());
+    const scroll = primary !== lastPrimary;
+    lastPrimary = primary;
+    markSelection(scroll);
+    renderInspector();
     stage.invalidate();
   }
 
+  ws.setPanels([
+    { id: 'bagian', label: 'Bagian', icon: 'image', side: 'left', el: partsPanel },
+    { id: 'layer', label: 'Layer', icon: 'layers', side: 'left', el: layersPanel },
+    { id: 'properti', label: 'Properti', icon: 'sliders', side: 'right', el: inspPanel },
+  ]);
+  ws.onPanelShown((id) => {
+    if (id === 'layer') markSelection(true);
+  });
   syncUI();
+  if (state.layers.length === 0) ws.openPanel('bagian');
 
-  return h(
-    'div',
-    { class: 'stack' },
-    h('h1', {}, 'Rakit karakter'),
-    h('p', { class: 'muted' }, `Proyek: ${project.name} · ${state.layers.length} layer`),
-    h('div', { class: 'row wrap' }, btnAuto, btnUndo, btnRedo, btnFit),
-    toolRow,
-    stage.wrap,
-    h('div', { class: 'row between' }, toolHint, saveState),
-    msg,
-    alignRow,
-    tabBar,
-    panel,
-  );
+  return ws.el;
 };

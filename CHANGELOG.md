@@ -1,6 +1,25 @@
 # Changelog
 
-## [Belum dirilis] — Fase 2: Sprite Editor (0.2.0)
+## [Belum dirilis] — Fase 3: Bone Editor + redesain UX editor (0.3.0)
+
+### Ditambahkan
+- **Bone Editor** (`#/tulang`): template bawaan (tubuh penuh, tubuh + rambut, setengah badan, kepala saja) yang proporsinya mengikuti kerangka sprite, rig dari nol, tambah bone dengan seret, hapus (anak dipindah ke induk tanpa mengubah pose dunia, atau hapus beserta anak), ganti induk, pivot dan endpoint (koordinat dunia), panjang, rotasi rest, posisi lokal, batas rotasi, pratinjau pose dan animasi uji (tidak disimpan), mapping layer ke bone (otomatis dari kategori, bisa diubah manual), auto-rig sebagai draf.
+- Validasi hirarki (id ganda, induk hilang, induk diri sendiri, siklus, angka/batas tidak valid, maks 200 bone) pada setiap perubahan dan pada penyimpanan.
+- **Ikon SVG inline** (`src/icons.ts`) menggantikan semua emoji/simbol dekoratif; tes yang memindai sumber agar emoji tidak masuk lagi.
+- Komponen UI bersama: `workspace` (shell editor), `ui` (tombol ikon, kolom angka, toolbar daftar), `listing` (pencarian/filter/urutan).
+- Navigasi bawah menjadi 6 item (tambah Tulang).
+
+### Diubah
+- **Slicer dan Rakit didesain ulang**: kanvas selalu dapat diakses, toolbar bawah tetap, panel bottom sheet yang dapat dibuka/ditutup/diubah tinggi (ponsel) atau panel kiri/tengah/kanan (layar >= 900 px), tanpa scroll halaman tunggal (scroll hanya di dalam daftar/inspector). Daftar bagian dan layer punya thumbnail, pencarian, filter, urutan; layer dapat diurutkan dengan seret pegangan; layer terpilih otomatis terlihat di daftar; status simpan dan Undo/Redo selalu tampak.
+- Skema IndexedDB naik ke **v3** (store `rigs`); migrasi dari v2 tidak menyentuh data lama. Duplikat proyek menyalin rig; hapus proyek menghapus rig.
+- Beranda: daftar status memakai ikon SVG dan teks fase terbaru.
+
+### Keterbatasan yang diketahui
+- Belum diuji di Android nyata; uji alur memakai Chromium headless (lihat `docs/FASE-3.md`).
+- Rig kaku (sprite mengikuti bone); mesh deformation/bobot belum ada. Pose pratinjau tidak disimpan.
+- Rename/hapus tertentu masih memakai dialog bawaan browser (`prompt`/`confirm`).
+
+## Fase 2: Sprite Editor (0.2.0)
 
 ### Ditambahkan
 - **Slicer** (`#/slicer?aset=ID`): deteksi otomatis berbasis connected-component per pita baris (hemat memori), pengaturan ambang alpha, area minimum, dan jarak gabung; kotak manual (gambar, pindah, ubah ukuran dari sudut), pecah vertikal/horizontal, gabung, rapatkan ke piksel solid, undo/redo, autosave.

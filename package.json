@@ -1,6 +1,6 @@
 {
   "name": "vtuber-studio-mobile",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "VTuber Studio Mobile - studio VTuber 2D berbasis web/PWA, mobile-first.",
   "type": "module",
