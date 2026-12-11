@@ -5,19 +5,23 @@ Studio VTuber 2D berbasis web yang mobile-first, ditujukan terutama untuk browse
 ## Status
 
 - **Fase 1 (Core PWA)** — sudah di-merge dan ter-deploy ke GitHub Pages. Detail: [docs/FASE-1.md](docs/FASE-1.md).
-- **Fase 2 (Sprite Editor)** — kode sudah ada, diuji di Chromium headless (belum di Android nyata). Detail dan keterbatasan: [docs/FASE-2.md](docs/FASE-2.md).
+- **Fase 2 (Sprite Editor)** — sudah di-merge. Detail: [docs/FASE-2.md](docs/FASE-2.md).
+- **Fase 3 (Bone Editor) + redesain UX editor + ikon SVG (0.3.0)** — di PR, menunggu review; diuji di Chromium headless (belum di Android nyata). Detail dan keterbatasan: [docs/FASE-3.md](docs/FASE-3.md).
 
 Sudah ada di kode:
-- App shell dan navigasi (Beranda, Proyek, Pustaka, Rakit, Pengaturan), UI Bahasa Indonesia.
+- App shell dan navigasi (Beranda, Proyek, Pustaka, Rakit, Tulang, Pengaturan), UI Bahasa Indonesia.
 - Proyek lokal di IndexedDB: buat, ganti nama, duplikat, hapus, dan pemulihan proyek terakhir.
 - Impor sprite sheet PNG dengan validasi (ukuran file, dimensi, total piksel, estimasi memori).
 - **Slicer:** deteksi otomatis bagian terpisah, gambar/pindah/ubah ukuran kotak, pecah, gabung, rapatkan, undo/redo, autosave.
 - **Manajer bagian:** pratinjau, ganti nama, kategori slot, hapus.
 - **Rakit karakter:** layer dengan geser, rotasi, skala, pivot, urutan, visibilitas, opasitas, kunci, kelompok, perataan, dan saran penempatan awal; gestur pan dan pinch zoom.
+- **Editor canvas-first** (Slicer, Rakit, Tulang): kanvas selalu terlihat, toolbar bawah tetap, panel bottom sheet yang dapat dibuka/ditutup/diubah tingginya (ponsel) atau kolom kiri-kanan (layar lebar), daftar dengan thumbnail, pencarian, filter, dan urutan.
+- **Ikon SVG inline** di seluruh UI (tanpa emoji dan tanpa CDN ikon).
+- **Bone Editor (Fase 3):** template rangka bawaan, rig dari nol, hirarki induk-anak tervalidasi, pivot/endpoint, rotasi dan batas rotasi, auto-rig draf dari kategori sprite, mapping layer ke bone yang bisa diperbaiki manual, pratinjau pose dan animasi uji, autosave (IndexedDB v3).
 - Service Worker + manifest PWA dan indikator status online/offline.
 - CI (typecheck, unit test, build) dan deploy otomatis ke GitHub Pages.
 
-Belum ada: bone rigging, tracking, animasi, Live Studio, overlay, recording, ekspor/backup. Fitur tersebut belum tersedia di aplikasi dan tidak ditampilkan sebagai tombol palsu.
+Belum ada: tracking, animasi, Live Studio, overlay, recording, ekspor/backup. Fitur tersebut belum tersedia di aplikasi dan tidak ditampilkan sebagai tombol palsu.
 
 ## Dokumentasi
 
@@ -25,6 +29,7 @@ Belum ada: bone rigging, tracking, animasi, Live Studio, overlay, recording, eks
 - [Master Prompt Claude](docs/CLAUDE_MASTER_PROMPT.md)
 - [Fase 1: acceptance criteria, hasil tes, checklist Android](docs/FASE-1.md)
 - [Fase 2: Sprite Editor, acceptance criteria, hasil tes, checklist Android](docs/FASE-2.md)
+- [Fase 3: Bone Editor, redesain UX, ikon SVG, hasil tes, checklist Android](docs/FASE-3.md)
 - [Deployment ke GitHub Pages](docs/DEPLOYMENT.md)
 - [Changelog](CHANGELOG.md)
 
