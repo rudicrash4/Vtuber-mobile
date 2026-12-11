@@ -1,4 +1,5 @@
 import type { View } from '../context';
+import { icon } from '../icons';
 import { h, formatDate } from '../dom';
 import { getStatus, subscribeStatus } from '../status';
 import { formatBytes } from '../validation';
@@ -98,10 +99,20 @@ export const homeView: View = async (ctx) => {
       h(
         'ul',
         { class: 'plain' },
-        h('li', {}, '✅ Fase 1 — proyek, impor sprite sheet PNG, pustaka aset, PWA/offline'),
-        h('li', {}, '⏳ Sprite editor & slicing (Fase 2) — belum tersedia'),
-        h('li', {}, '⏳ Bone rigging, tracking, animasi, Live Studio, ekspor — belum tersedia'),
+        statusItem(true, 'Fase 1: proyek, impor sprite sheet PNG, pustaka aset, PWA/offline'),
+        statusItem(true, 'Fase 2: slicing sprite, manajer bagian, rakit karakter'),
+        statusItem(true, 'Fase 3: Bone Editor (rig, template, auto-rig, preview gerakan)'),
+        statusItem(false, 'Tracking, animasi, Live Studio, ekspor: belum tersedia'),
       ),
     ),
   );
 };
+
+function statusItem(done: boolean, text: string): HTMLElement {
+  return h(
+    'li',
+    { class: 'row' },
+    icon(done ? 'check' : 'clock', { size: 18 }),
+    h('span', { class: done ? '' : 'muted' }, text),
+  );
+}

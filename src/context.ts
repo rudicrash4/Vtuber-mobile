@@ -1,4 +1,5 @@
 import type { Store } from './db';
+import type { IconName } from './icons';
 
 export interface AppContext {
   store: Store;
@@ -17,7 +18,7 @@ export type View = (ctx: AppContext) => HTMLElement | Promise<HTMLElement>;
 export interface Route {
   path: string;
   label: string;
-  icon: string;
+  icon: IconName;
   view: View;
   /** false = tidak muncul di navigasi bawah (halaman yang dibuka dari halaman lain) */
   nav?: boolean;
