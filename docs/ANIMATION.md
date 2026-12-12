@@ -12,7 +12,7 @@ Dokumen teknis. Status: **terimplementasi dan diuji dengan tes unit + Chromium h
 
 Hanya inferensi yang dihitung sebagai "FPS tracking". Frame interpolasi tidak pernah dihitung sebagai FPS tracking.
 
-## 2. Komponen (`src/animation/`)
+## 2. Komponen (`src/core/animation/` (penyimpanan: `src/storage/animationStore.ts`))
 - `scheduler.ts` `FrameScheduler`: satu loop rAF; dt dibatasi `MAX_DT = 0.1 s` (tab kembali tidak melompat); throttle ke FPS target; tidur saat `tick()` mengembalikan false; berhenti saat tab tersembunyi dan `resync()` saat kembali; `dispose()` membersihkan.
 - `engine.ts` `AnimationEngine`: play/stop/stopAll/pause/resume, intensitas, durasi, loop, fade in/out; ambient idle, napas, kedip acak. Keluaran per kanal: `add` (selalu ditambah) dan `fill` (hanya jika tracking tidak mengendalikan kanal).
 - `clips.ts`: definisi gelombang prosedural; preset bawaan dan preset kustom (maks 30 klip, 8 gelombang).

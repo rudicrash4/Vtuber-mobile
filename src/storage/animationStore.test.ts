@@ -64,3 +64,15 @@ describe('preset kustom', () => {
     expect(sanitizeClip(null)).toBeNull(); expect(sanitizeClip({ name: 'tanpa id' })).toBeNull();
   });
 });
+
+describe('kompatibilitas kunci penyimpanan (data pengguna lama)', () => {
+  it('kunci meta tidak berubah antarversi; mengganti kunci = kehilangan data pengguna', async () => {
+    const { PRESETS_KEY } = await import('../core/animation/settings');
+    const { SETTINGS_KEY } = await import('../core/tracking/settings');
+    const { CALIBRATION_KEY } = await import('../core/tracking/calibration');
+    expect(settingsKey('abc')).toBe('animation.settings.abc');
+    expect(PRESETS_KEY).toBe('animation.presets');
+    expect(SETTINGS_KEY).toBe('tracking.settings');
+    expect(CALIBRATION_KEY).toBe('tracking.calibration');
+  });
+});
