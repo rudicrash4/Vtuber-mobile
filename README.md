@@ -7,10 +7,11 @@ Studio VTuber 2D berbasis web yang mobile-first, ditujukan terutama untuk browse
 - **Fase 1 (Core PWA)** — sudah di-merge dan ter-deploy ke GitHub Pages. Detail: [docs/FASE-1.md](docs/FASE-1.md).
 - **Fase 2 (Sprite Editor)** — sudah di-merge. Detail: [docs/FASE-2.md](docs/FASE-2.md).
 - **Fase 3 (Bone Editor) + redesain UX editor + ikon SVG (0.3.0)** — sudah di-merge dan diuji pengguna. Detail: [docs/FASE-3.md](docs/FASE-3.md).
-- **Fase 4 (Face & Body Tracking, 0.4.0)** — di PR, menunggu review. Diuji di Chromium headless dengan detektor palsu; **model MediaPipe asli, kamera nyata, dan Android belum diuji**. Detail: [docs/FASE-4.md](docs/FASE-4.md) dan [panduan tracking](docs/TRACKING.md).
+- **Fase 4 (Face & Body Tracking, 0.4.0)** — sudah di-merge dan dicoba pengguna di Android (laporan pengguna: kamera tracking sekitar 11 FPS, gerak model tetap mulus). Detail: [docs/FASE-4.md](docs/FASE-4.md) dan [panduan tracking](docs/TRACKING.md).
+- **Fase 5 (Animation & Physics, 0.5.0)** — di PR, menunggu review. Diuji di Chromium headless (detektor dan kamera palsu) dan tes unit; **belum diuji di Android fisik dengan model MediaPipe asli**. Detail: [docs/FASE-5.md](docs/FASE-5.md) dan [arsitektur animasi](docs/ANIMATION.md).
 
 Sudah ada di kode:
-- App shell dan navigasi (Beranda, Proyek, Pustaka, Rakit, Tulang, Lacak, Pengaturan), UI Bahasa Indonesia.
+- App shell dan navigasi (Beranda, Proyek, Pustaka, Rakit, Tulang, Lacak, Animasi, Pengaturan), UI Bahasa Indonesia.
 - Proyek lokal di IndexedDB: buat, ganti nama, duplikat, hapus, dan pemulihan proyek terakhir.
 - Impor sprite sheet PNG dengan validasi (ukuran file, dimensi, total piksel, estimasi memori).
 - **Slicer:** deteksi otomatis bagian terpisah, gambar/pindah/ubah ukuran kotak, pecah, gabung, rapatkan, undo/redo, autosave.
@@ -20,6 +21,7 @@ Sudah ada di kode:
 - **Ikon SVG inline** di seluruh UI (tanpa emoji dan tanpa CDN ikon).
 - **Bone Editor (Fase 3):** template rangka bawaan, rig dari nol, hirarki induk-anak tervalidasi, pivot/endpoint, rotasi dan batas rotasi, auto-rig draf dari kategori sprite, mapping layer ke bone yang bisa diperbaiki manual, pratinjau pose dan animasi uji, autosave (IndexedDB v3).
 - **Face & Body Tracking (Fase 4):** kamera lokal (hanya setelah tombol Mulai), MediaPipe Face/Pose Landmarker dilayani dari situs sendiri, kepala/mata/mulut/ekspresi/badan menggerakkan avatar lewat transform runtime (rangka tidak diubah), kalibrasi 9 tahap, mode Langsung/Halus, profil performa, pemulihan saat tracking hilang. Tanpa backend dan tanpa unggah video.
+- **Animasi & Physics (Fase 5):** halaman `#/animasi` dengan preset (idle, napas, kedip, senang, terkejut, sedih, preset kustom), ekspresi dan bentuk mulut (otomatis/manual/kunci), physics rambut dan aksesori pada bone, profil performa, panel metrik nyata. Runtime tunggal dengan satu scheduler; avatar tetap mulus saat tracking hanya ~11 FPS karena interpolasi berdasarkan waktu.
 - Service Worker + manifest PWA dan indikator status online/offline.
 - CI (typecheck, unit test, build) dan deploy otomatis ke GitHub Pages.
 
@@ -33,6 +35,8 @@ Belum ada: animasi, Live Studio, overlay, recording, ekspor/backup. Fitur terseb
 - [Fase 2: Sprite Editor, acceptance criteria, hasil tes, checklist Android](docs/FASE-2.md)
 - [Fase 3: Bone Editor, redesain UX, ikon SVG, hasil tes, checklist Android](docs/FASE-3.md)
 - [Fase 4: Face & Body Tracking, arsitektur, hasil tes, checklist Android](docs/FASE-4.md)
+- [Fase 5: Animation & Physics, hasil tes, checklist Android](docs/FASE-5.md)
+- [Arsitektur Animation Engine dan Physics](docs/ANIMATION.md)
 - [Panduan Face & Body Tracking (pengguna)](docs/TRACKING.md)
 - [Deployment ke GitHub Pages](docs/DEPLOYMENT.md)
 - [Changelog](CHANGELOG.md)

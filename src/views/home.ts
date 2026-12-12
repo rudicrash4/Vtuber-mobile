@@ -103,6 +103,7 @@ export const homeView: View = async (ctx) => {
         statusItem(true, 'Fase 2: slicing sprite, manajer bagian, rakit karakter'),
         statusItem(true, 'Fase 3: Bone Editor (rig, template, auto-rig, preview gerakan)'),
         statusItem(true, 'Fase 4: Face & Body Tracking (kamera lokal, kalibrasi, avatar mengikuti wajah dan badan)'),
+        statusItem(true, 'Fase 5: Animasi dan Physics (preset, ekspresi, mulut, rambut/aksesori bergerak)'),
         statusItem(false, 'Animasi, Live Studio, ekspor: belum tersedia'),
       ),
     ),

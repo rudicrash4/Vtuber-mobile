@@ -1,5 +1,22 @@
 # Changelog
 
+## [Belum dirilis] — Fase 5: Animation & Physics (0.5.0)
+
+### Ditambahkan
+- **Halaman Animasi** (`#/animasi`): avatar rakitan pengguna, kontrol Jeda/Lanjut/Stop, kamera opsional (tracking tetap Fase 4), panel Preset, Ekspresi, Mulut, Physics, Performa (bottom sheet, target sentuh >= 44 px).
+- **Animation Engine** prosedural (tanpa timeline keyframe): play/stop/pause/resume, intensitas, durasi, loop, transisi, fade in/out; preset Idle, Napas, Kedip (interval acak), Senang, Terkejut, Sedih, dan preset kustom (gelombang per kanal, disimpan).
+- **Blending per kanal** dengan prioritas: kunci ekspresi manual > tracking > preset aktif > idle/napas > physics. Transform runtime saja; rig, pivot, binding, dan transform tersimpan tidak berubah.
+- **Ekspresi** (Netral/Senang/Sedih/Terkejut/Marah/Merona) otomatis/manual/kunci dengan transisi; sprite ekspresi yang tidak ada tidak dikarang (peringatan jelas). **Bentuk mulut** (tutup/kecil/sedang/lebar/senyum) manual/otomatis dari tracking/kunci; tanpa lip-sync audio.
+- **Physics** bone rambut/aksesori (pegas teredam, langkah tetap, substep terbatas, batas rotasi bone dihormati, pose rest tidak berubah): kekakuan, peredam, gravitasi, inersia, intensitas, per-bone, matikan global.
+- **Scheduler tunggal** (satu rAF): dt dibatasi, throttle sesuai profil, tidur saat tidak ada gerakan, berhenti saat tab tersembunyi, bersih saat pindah halaman. Interpolasi tracking berbasis stempel waktu: model tetap mulus walau inferensi kamera ~11 FPS.
+- **Panel Performa**: FPS tracking, waktu inferensi, FPS render, update animasi/detik, update physics/detik, waktu frame (terukur, tidak dipalsukan); profil Performa/Seimbang/Kualitas benar-benar mengubah beban kerja.
+- Penyimpanan di store `meta` (`animation.settings.<projectId>`, `animation.presets`); autosave tertunda, tidak per frame; tanpa migrasi DB.
+- Navigasi bawah 8 item (tambah Animasi). Halaman Lacak kini memakai runtime yang sama (idle/napas ikut aktif).
+
+### Keterbatasan yang diketahui
+- Belum diuji di Android fisik maupun dengan model MediaPipe asli; angka 11 FPS berasal dari uji pengguna Fase 4, tes repo hanya mensimulasikan ~11 pembaruan tracking per detik.
+- Inferensi masih di thread utama (Web Worker adalah pekerjaan lanjutan) sehingga dapat membatasi FPS render saat inferensi berjalan.
+
 ## [Belum dirilis] — Fase 4: Face & Body Tracking (0.4.0)
 
 ### Ditambahkan

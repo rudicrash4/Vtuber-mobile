@@ -106,6 +106,11 @@ export class TrackingPipeline {
     }
   }
 
+  /** Stempel waktu (ms) deteksi terakhir; berubah hanya saat ada hasil inferensi baru. */
+  get lastDetectionMs(): number {
+    return this.lastFrameT;
+  }
+
   get isActive(): boolean {
     return this.active;
   }

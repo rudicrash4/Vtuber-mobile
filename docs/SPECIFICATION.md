@@ -316,3 +316,18 @@ Label: **confirmed** = diminta pengguna; **rekomendasi teknis**; **asumsi**; **t
 - Arah pandang, ekspresi, dan pinggul adalah estimasi; "merona" manual — **asumsi / keterbatasan**.
 - Pengaturan dan kalibrasi di store `meta` (`tracking.settings`, `tracking.calibration`); tidak menyimpan video, foto, landmark, atau blendshape — **confirmed** / **teruji**.
 - Avatar digerakkan lewat transform runtime non-destruktif (`applyRuntime`); rig tidak diubah — **confirmed** / **teruji**.
+
+
+## 14. Keputusan Fase 5 (0.5.0)
+
+Label: **confirmed** = diminta pengguna; **rekomendasi teknis**; **asumsi**; **teruji** = diverifikasi tes yang disebut (tes unit dan Chromium headless; bukan Android fisik).
+
+- Hasil uji pengguna Fase 4: tracking ~11 FPS, model tetap mulus — **confirmed** (laporan pengguna); menjadi dasar arsitektur.
+- Animation Engine terpisah dari Tracking Engine; satu scheduler rAF, frekuensi inferensi/animasi/physics/render terpisah — **confirmed** / **teruji** (simulasi 11 Hz tracking dengan render lebih cepat).
+- Interpolasi tracking dengan pegas teredam kritis berdasarkan interval tracking terukur — **rekomendasi teknis** / **teruji** (tes unit).
+- Prioritas: kunci manual > tracking > preset > idle/napas > physics — **confirmed** / **teruji**.
+- Animasi prosedural tanpa timeline keyframe — **confirmed**.
+- Physics: pegas teredam per bone, langkah tetap, substep terbatas — **rekomendasi teknis** / **teruji**.
+- Penyimpanan di `meta` tanpa migrasi DB — **rekomendasi teknis** / **teruji**.
+- Inferensi tetap di thread utama — **keterbatasan**; Web Worker adalah rencana, belum dibuat.
+- Tidak teruji: Android fisik, MediaPipe asli, FPS nyata di perangkat — **belum diuji**.
