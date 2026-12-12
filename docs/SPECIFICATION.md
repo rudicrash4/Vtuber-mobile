@@ -303,3 +303,16 @@ Label: **confirmed** = diminta pengguna; **rekomendasi teknis**; **asumsi**.
 - Penyimpanan rig di IndexedDB v3 (store `rigs`, kunci `projectId`), dengan validasi hirarki saat simpan — **rekomendasi teknis**.
 - Satu layer terikat ke tepat satu bone (1:1); pose pratinjau tidak disimpan — **rekomendasi teknis / asumsi** untuk dikoreksi di Fase 5.
 
+
+## 13. Keputusan Fase 4 (0.4.0)
+
+Label: **confirmed** = diminta pengguna; **rekomendasi teknis**; **asumsi**; **teruji** = diverifikasi dengan tes yang disebut.
+
+- Tracking sepenuhnya di browser, tanpa backend/API key/akun/unggah video — **confirmed**.
+- Kamera hanya setelah aksi pengguna; model dimuat sebelum kamera sehingga kegagalan model tidak menyalakan kamera — **confirmed** / **teruji** (uji browser dengan detektor palsu).
+- Pustaka: `@mediapipe/tasks-vision` 0.10.21 (Apache-2.0), main thread (GPU delegate, fallback CPU), tanpa Web Worker — **rekomendasi teknis**. Alasan: API 0.10.x dikenal, worker modul + WASM di GitHub Pages menambah risiko tanpa bisa diuji di sini.
+- Model: `face_landmarker.task` (~3,8 MB) dan `pose_landmarker_lite.task` (~5,8 MB), Apache-2.0 menurut model card Hugging Face litert-community; diunduh saat build oleh `scripts/fetch-tracking-assets.mjs`, dilayani same-origin, cache runtime CacheFirst — **rekomendasi teknis**. Jalur ini **belum teruji** secara lokal (sandbox tanpa jaringan); hanya CI yang dapat memverifikasi.
+- Pose kepala dihitung geometris dari landmark, tanda sumbu dikoreksi kalibrasi — **rekomendasi teknis**.
+- Arah pandang, ekspresi, dan pinggul adalah estimasi; "merona" manual — **asumsi / keterbatasan**.
+- Pengaturan dan kalibrasi di store `meta` (`tracking.settings`, `tracking.calibration`); tidak menyimpan video, foto, landmark, atau blendshape — **confirmed** / **teruji**.
+- Avatar digerakkan lewat transform runtime non-destruktif (`applyRuntime`); rig tidak diubah — **confirmed** / **teruji**.

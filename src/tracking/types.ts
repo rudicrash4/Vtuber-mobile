@@ -1,0 +1,146 @@
+// Tipe dasar Fase 4 (Face & Body Tracking). Semua pemrosesan terjadi lokal di browser.
+
+export interface Landmark {
+  /** koordinat ternormalisasi gambar 0..1 (x ke kanan, y ke bawah) */
+  x: number;
+  y: number;
+  z: number;
+  visibility?: number;
+}
+
+export interface FaceDetection {
+  landmarks: Landmark[];
+  /** skor blendshape MediaPipe (0..1) menurut nama, mis. jawOpen, eyeBlinkLeft */
+  blendshapes: Record<string, number>;
+}
+
+export interface PoseDetection {
+  landmarks: Landmark[];
+}
+
+/** Hasil satu siklus deteksi. `faceRan`/`poseRan` false = model tidak dijalankan pada frame ini (tahan nilai terakhir). */
+export interface DetectionFrame {
+  face: FaceDetection | null;
+  pose: PoseDetection | null;
+  faceRan: boolean;
+  poseRan: boolean;
+  /** lebar / tinggi frame kamera, dipakai agar sudut tidak terdistorsi */
+  aspect: number;
+}
+
+/** Besaran mentah hasil ekstraksi dari landmark/blendshape (belum dikalibrasi). */
+export interface FaceFeatures {
+  /** posisi hidung terhadap pusat frame, -1..1; positif = ke kanan layar (setelah penyesuaian cermin) */
+  headX: number;
+  /** -1..1; positif = ke bawah (searah sumbu Y layar) */
+  headY: number;
+  /** radian perkiraan; positif = menoleh ke kanan layar */
+  yaw: number;
+  /** rasio hidung terhadap garis mata-dagu; positif = menunduk */
+  pitch: number;
+  /** radian; positif = searah jarum jam pada layar */
+  roll: number;
+  /** keterbukaan mata 0..1 (1 = terbuka). L/R = sisi LAYAR pada tampilan yang dipakai */
+  eyeOpenL: number;
+  eyeOpenR: number;
+  /** estimasi arah pandang; gazeX positif = kanan layar, gazeY positif = ke bawah */
+  gazeX: number;
+  gazeY: number;
+  mouthOpen: number;
+  smile: number;
+  /** lebar mulut relatif 0..1 */
+  mouthWidth: number;
+  browUp: number;
+  browDown: number;
+}
+
+export interface BodyFeatures {
+  /** pusat bahu terhadap pusat frame -1..1 */
+  shoulderX: number;
+  shoulderY: number;
+  /** radian; garis bahu */
+  shoulderRoll: number;
+  /** lebar bahu (0..1 lebar frame) */
+  shoulderWidth: number;
+  /** radian, kemiringan torso dari vertikal; null bila pinggul tidak terlihat */
+  lean: number | null;
+  /** -1..1 perkiraan putaran badan (dari kedalaman bahu); positif = ke kanan layar */
+  torsoTurn: number;
+  /** radian, garis pinggul; null bila tidak terlihat */
+  hipRoll: number | null;
+  hipX: number | null;
+  hipsVisible: boolean;
+}
+
+export interface RawFeatures {
+  face: FaceFeatures | null;
+  body: BodyFeatures | null;
+}
+
+/** Besaran setelah kalibrasi: sekitar -1..1 (bipolar) atau 0..1. Netral = 0 (atau 1 untuk mata terbuka). */
+export interface Normalized {
+  headX: number;
+  headY: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  eyeOpenL: number;
+  eyeOpenR: number;
+  gazeX: number;
+  gazeY: number;
+  mouthOpen: number;
+  smile: number;
+  mouthWidth: number;
+  brow: number;
+  bodyX: number;
+  bodyY: number;
+  shoulderRoll: number;
+  lean: number;
+  hipRoll: number;
+  torsoTurn: number;
+}
+
+export const NEUTRAL: Normalized = Object.freeze({
+  headX: 0,
+  headY: 0,
+  yaw: 0,
+  pitch: 0,
+  roll: 0,
+  eyeOpenL: 1,
+  eyeOpenR: 1,
+  gazeX: 0,
+  gazeY: 0,
+  mouthOpen: 0,
+  smile: 0,
+  mouthWidth: 0.5,
+  brow: 0,
+  bodyX: 0,
+  bodyY: 0,
+  shoulderRoll: 0,
+  lean: 0,
+  hipRoll: 0,
+  torsoTurn: 0,
+}) as Normalized;
+
+export const EXPRESSIONS = ['netral', 'senang', 'sedih', 'terkejut', 'marah', 'merona'] as const;
+export type Expression = (typeof EXPRESSIONS)[number];
+export const EXPRESSION_LABELS: Record<Expression, string> = {
+  netral: 'Netral',
+  senang: 'Senang',
+  sedih: 'Sedih',
+  terkejut: 'Terkejut',
+  marah: 'Marah',
+  merona: 'Merona',
+};
+
+export const MOUTH_SHAPES = ['tutup', 'kecil', 'sedang', 'lebar', 'senyum'] as const;
+export type MouthShape = (typeof MOUTH_SHAPES)[number];
+export const MOUTH_LABELS: Record<MouthShape, string> = {
+  tutup: 'Tertutup',
+  kecil: 'Kecil',
+  sedang: 'Sedang',
+  lebar: 'Lebar',
+  senyum: 'Senyum',
+};
+
+export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);

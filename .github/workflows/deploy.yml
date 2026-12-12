@@ -40,6 +40,13 @@ jobs:
           test -f dist/index.html
           test -f dist/manifest.webmanifest
           test -f dist/sw.js
+          # Fase 4: aset tracking harus ikut ter-build (same-origin, tanpa CDN)
+          test -f dist/models/manifest.json
+          test -f dist/models/face_landmarker.task
+          test -f dist/models/pose_landmarker_lite.task
+          ls dist/mediapipe/wasm/*.wasm
+          grep -q "vts-tracking-assets-v1" dist/sw.js
+          du -sh dist dist/models dist/mediapipe
 
       # Gagal di langkah ini bila Pages belum diaktifkan dengan Source: GitHub Actions.
       - uses: actions/configure-pages@v5

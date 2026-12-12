@@ -36,6 +36,26 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        // Aset tracking (WASM ~10 MB + model ~10 MB) tidak di-precache agar instalasi PWA tetap ringan;
+        // diunduh saat pengguna memulai tracking, lalu di-cache (CacheFirst) untuk pemakaian offline.
+        globIgnores: ['mediapipe/**', 'models/**'],
+        runtimeCaching: [
+          {
+            // manifest: utamakan jaringan (agar pembaruan terbaca), jatuh ke cache saat offline
+            urlPattern: ({ url }: { url: URL }) => url.pathname === `${base}models/manifest.json`,
+            handler: 'NetworkFirst',
+            options: { cacheName: 'vts-tracking-manifest-v1', networkTimeoutSeconds: 4, cacheableResponse: { statuses: [200] } },
+          },
+          {
+            urlPattern: ({ url }: { url: URL }) => url.pathname.startsWith(`${base}mediapipe/`) || url.pathname.startsWith(`${base}models/`),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'vts-tracking-assets-v1',
+              cacheableResponse: { statuses: [200] },
+              matchOptions: { ignoreVary: true },
+            },
+          },
+        ],
         cleanupOutdatedCaches: true,
         // Routing memakai hash (#/...), jadi tidak butuh rewrite server.
         navigateFallback: `${base}index.html`,
