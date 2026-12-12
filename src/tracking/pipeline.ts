@@ -28,9 +28,9 @@ const BODY_KEYS: (keyof Normalized)[] = ['bodyX', 'bodyY', 'shoulderRoll', 'lean
 
 /** Waktu (ms) tanpa deteksi sebelum dianggap hilang. */
 export const LOST_AFTER_MS = 300;
-/** Tanpa frame baru selama ini (kamera macet/tab tersembunyi) dianggap hilang. */
-export /** selisih terhadap netral di bawah ini tidak terlihat → langsung dianggap netral */
+/** selisih terhadap netral di bawah ini tidak terlihat, jadi langsung dianggap netral */
 const SNAP = 0.01;
+/** Tanpa frame baru selama ini (kamera macet/tab tersembunyi) dianggap hilang. */
 const STALL_MS = 800;
 
 function speedFor(key: keyof Normalized): number {

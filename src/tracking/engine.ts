@@ -38,7 +38,7 @@ export function browserEnv(): EngineEnv {
   return {
     now: () => performance.now(),
     schedule(cb, video) {
-      // video === null: tanpa kamera (mis. fase kembali ke netral) → requestVideoFrameCallback tidak akan terpanggil
+      // video === null: tanpa kamera (mis. fase kembali ke netral), sehingga requestVideoFrameCallback tidak akan terpanggil
       const v = video as (HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now: number) => void) => number }) | null;
       if (v && typeof v.requestVideoFrameCallback === 'function') return v.requestVideoFrameCallback(() => cb(performance.now()));
       return requestAnimationFrame((t) => cb(t));
