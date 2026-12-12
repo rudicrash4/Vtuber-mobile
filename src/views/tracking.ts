@@ -17,7 +17,12 @@ import { CameraManager } from '../tracking/camera';
 import { STEPS, isCalibrated, type Calibration } from '../tracking/calibration';
 import { TrackingEngine } from '../tracking/engine';
 import { mediapipeLoader } from '../tracking/mediapipe';
-import { applyRuntime, resolveMouthMap, type LayerInfo } from '../tracking/mapper';
+import { resolveMouthMap, type LayerInfo } from '../tracking/mapper';
+import { AnimationEngine } from '../animation/engine';
+import { AvatarRuntime } from '../animation/runtime';
+import { FrameScheduler, browserSchedEnv } from '../animation/scheduler';
+import { ANIM_PROFILES } from '../animation/settings';
+import { loadAnimSettings, loadPresets } from '../animation/storage';
 import { TrackingPipeline, type PipelineState } from '../tracking/pipeline';
 import {
   MODE_SMOOTHING,
@@ -106,6 +111,7 @@ export const trackingView: View = async (ctx) => {
   const procVideo = h('video', { class: 'trk-proc', playsinline: true, muted: true, 'aria-hidden': 'true', tabindex: '-1' });
   const camera = new CameraManager();
   const engine = new TrackingEngine(camera, pipeline, procVideo, mediapipeLoader);
+  engine.externalSettle = true; // scheduler avatar (Fase 5) yang mengembalikan pipeline ke netral
 
   // ---------- simpan otomatis (pengaturan) ----------
   let saveTimer: number | undefined;
@@ -125,6 +131,7 @@ export const trackingView: View = async (ctx) => {
   };
   const changed = () => {
     pipeline.setSettings(settings);
+    runtime.setTrackingSettings(settings);
     pendingSave = true;
     ws.setSave('saving');
     if (saveTimer !== undefined) window.clearTimeout(saveTimer);
@@ -176,6 +183,18 @@ export const trackingView: View = async (ctx) => {
     vp,
   );
   ws.canvasHost.append(stage.wrap, procVideo);
+
+  // ---------- avatar runtime (Fase 5): render terpisah dari inferensi tracking ----------
+  const animSettings = await loadAnimSettings(ctx.store, projectId);
+  const animEngine = new AnimationEngine();
+  animEngine.setCustom(await loadPresets(ctx.store));
+  const runtime = new AvatarRuntime({
+    layers, infos, rig, pipeline, anim: animEngine, settings: animSettings, trackSettings: settings,
+    onFrame: (l) => { shown = l; stage.invalidate(); idleUi(); },
+  });
+  const sched = new FrameScheduler(browserSchedEnv(), (dt, now) => runtime.tick(dt, now), ANIM_PROFILES[animSettings.profile].targetFps, () => runtime.resync());
+  runtime.wake = () => sched.wake();
+  sched.wake();
 
   const hud = h('div', { class: 'trk-hud', role: 'status', 'aria-live': 'polite' });
   ws.canvasHost.append(hud);
@@ -297,14 +316,18 @@ export const trackingView: View = async (ctx) => {
     );
   }
 
+  /** Saat kamera tidak berjalan, engine tidak mengirim frame; scheduler avatar yang memperbarui HUD (mis. selesai kembali ke netral). */
+  function idleUi() {
+    if (engine.state === 'berjalan') return;
+    const now = performance.now();
+    if (now - lastData < 150) return;
+    lastData = now;
+    const st = pipeline.isSettled() ? null : pipeline.state(now);
+    renderData(st);
+    renderHud(st);
+  }
   engine.onFrame((st) => {
-    if (st === null) {
-      shown = layers; // sudah netral: tampilkan layer asli apa adanya
-    } else {
-      const rt = pipeline.runtime(rig, infos, performance.now());
-      shown = applyRuntime(layers, rig, rt);
-    }
-    stage.invalidate();
+    runtime.wake(); // hasil deteksi baru: scheduler render menginterpolasi menuju nilai ini
     const now = performance.now();
     if (st === null || now - lastData > 120) {
       lastData = now;
@@ -612,7 +635,7 @@ export const trackingView: View = async (ctx) => {
   // ---------- toolbar ----------
   const btnStart = ibtn('camera', 'Mulai tracking', () => void toggleTracking(), { cls: 'tool-btn', text: 'Mulai' });
   const btnMode = ibtn('activity', 'Ganti mode Langsung/Halus', () => setMode(settings.mode === 'direct' ? 'smooth' : 'direct'), { cls: 'tool-btn', text: 'Halus' });
-  const btnReset = ibtn('sync', 'Reset pose ke netral', () => { pipeline.reset(); shown = layers; stage.invalidate(); say('Pose dikembalikan ke netral.', 'ok'); }, { cls: 'tool-btn', text: 'Reset' });
+  const btnReset = ibtn('sync', 'Reset pose ke netral', () => { runtime.resetAll(); say('Pose dikembalikan ke netral.', 'ok'); }, { cls: 'tool-btn', text: 'Reset' });
   ws.setTools([btnStart, btnMode, btnReset]);
   function syncTools() {
     const busy = engine.busy;
@@ -643,6 +666,8 @@ export const trackingView: View = async (ctx) => {
   // ---------- pembersihan: kamera WAJIB berhenti saat meninggalkan halaman ----------
   ctx.onLeave(() => {
     engine.dispose();
+    sched.dispose();
+    runtime.dispose();
     for (const v of [previewVideo, calVideo]) v.srcObject = null;
     stage.dispose();
     void flushSettings();

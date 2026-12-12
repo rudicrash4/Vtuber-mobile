@@ -128,7 +128,7 @@ ul.plain { list-style: none; padding: 0; margin: 0; display: flex; flex-directio
 
 .bottom-nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  display: grid; grid-template-columns: repeat(7, 1fr);
+  display: grid; grid-template-columns: repeat(8, 1fr);
   min-height: var(--nav-h); padding-bottom: env(safe-area-inset-bottom);
   background: var(--surface); border-top: 1px solid var(--border);
 }
@@ -392,3 +392,13 @@ input[type='search'] {
 .trk-check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .trk-check input { width: 22px; height: 22px; flex: none; }
 .stack-sm { display: flex; flex-direction: column; gap: 8px; }
+
+/* ---- Animasi & Physics (Fase 5) ---- */
+.tone-ok { color: var(--ok, #3ecf8e); }
+.tone-warn { color: var(--warn, #f5b84a); }
+.tone-err { color: var(--err, #ff6b6b); }
+.anim-card, .anim-editor { display: flex; flex-direction: column; gap: 10px; }
+.anim-wave { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border, #3a3850); border-radius: 10px; }
+.anim-bone { display: flex; flex-direction: column; gap: 2px; }
+.row.gap { gap: 8px; flex-wrap: wrap; }
+.card.warn { border-color: var(--warn, #f5b84a); }

@@ -147,7 +147,7 @@ describe('Physics terintegrasi dengan bone rambut', () => {
 });
 
 describe('Integrasi tracking ~11 FPS dengan render 60 Hz', () => {
-  const face = (x: number) => frame({ face: { cx: 0.5, rollImg: x * 0.5, noseT: x * 0.4 }, pose: { shoulderRoll: x * 0.2 } });
+  const face = (x: number) => frame({ face: { cx: 0.5, rollImg: x * 0.5, noseT: x * 0.4 }, pose: { rollImg: x * 0.2 } });
   function trackedRun(interpolate: boolean) {
     const t = setup((s) => { quiet(s); s.interpolate = interpolate; }, true);
     t.pipeline!.setActive(true);

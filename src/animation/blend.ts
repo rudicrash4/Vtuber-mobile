@@ -60,6 +60,11 @@ export class TrackSmoother {
       const tmp = (v + omega * change) * dt;
       this.vel[k] = (v - omega * tmp) * e;
       this.value[k] = target[k] + (change + tmp) * e;
+      // sisa yang tak terlihat: tempel tepat pada target agar avatar kembali persis ke pose netral
+      if (Math.abs(this.value[k] - target[k]) < 1e-3 && Math.abs(this.vel[k]) < 1e-2) {
+        this.value[k] = target[k];
+        this.vel[k] = 0;
+      }
     }
     return this.value;
   }
