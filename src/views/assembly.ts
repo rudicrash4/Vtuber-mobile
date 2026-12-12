@@ -12,8 +12,8 @@ import {
   setGroupVisible,
   transformOf,
   ungroupLayers,
-} from '../assemblyOps';
-import { CATEGORIES, categoryLabel, categoryZ } from '../categories';
+} from '../core/assemblyOps';
+import { CATEGORIES, categoryLabel, categoryZ } from '../core/categories';
 import { createStage } from '../canvasKit';
 import type { View } from '../context';
 import { emptyState, h } from '../dom';
@@ -27,15 +27,15 @@ import {
   type AlignMode,
   type Point,
   type Rect,
-} from '../geometry';
-import { History } from '../history';
+} from '../core/geometry';
+import { History } from '../core/history';
 import { icon, type IconName } from '../icons';
 import { ALL_CATEGORIES, filterSort, matchesLayerFilter, matchesQuery, type LayerFilter, type PartSort } from '../listing';
-import { newLayerFromPart, type Layer, type LayerGroup, type Part } from '../model';
-import { suggestPlacement } from '../placement';
+import { newLayerFromPart, type Layer, type LayerGroup, type Part } from '../core/model';
+import { suggestPlacement } from '../core/placement';
 import { alphaAt, loadSheet, partThumbnail, releaseSheets } from '../sheet';
 import { ibtn, lazyThumb, listToolbar, panelTitle, replaceKeepScroll, setPressed } from '../ui';
-import { Viewport, attachGestures } from '../viewport';
+import { Viewport, attachGestures } from '../core/viewport';
 import { createWorkspace } from '../workspace';
 
 interface State {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_CUSTOM, newCustomClip, sanitizeClip, sanitizeClips } from './clips';
-import { defaultSettings, sanitizeSettings, settingsKey } from './settings';
-import { loadAnimSettings, loadPresets, saveAnimSettings, savePresets, type MetaStore } from './storage';
+import { MAX_CUSTOM, newCustomClip, sanitizeClip, sanitizeClips } from '../core/animation/clips';
+import { defaultSettings, sanitizeSettings, settingsKey } from '../core/animation/settings';
+import { loadAnimSettings, loadPresets, saveAnimSettings, savePresets, type MetaStore } from './animationStore';
 
 function memStore(): MetaStore & { data: Map<string, unknown>; writes: number } {
   const data = new Map<string, unknown>();

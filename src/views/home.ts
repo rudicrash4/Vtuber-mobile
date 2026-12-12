@@ -2,7 +2,7 @@ import type { View } from '../context';
 import { icon } from '../icons';
 import { h, formatDate } from '../dom';
 import { getStatus, subscribeStatus } from '../status';
-import { formatBytes } from '../validation';
+import { formatBytes } from '../core/validation';
 
 export const homeView: View = async (ctx) => {
   const currentId = ctx.getCurrentProjectId();

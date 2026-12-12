@@ -1,30 +1,30 @@
 // Lacak (Fase 4): workspace uji tracking wajah dan badan. Avatar memakai layer, sprite, dan rig
 // proyek yang sama dengan Rakit/Tulang; tracking hanya menghasilkan pose sementara (runtime).
 
-import { transformOf } from '../assemblyOps';
-import { categoryLabel } from '../categories';
+import { transformOf } from '../core/assemblyOps';
+import { categoryLabel } from '../core/categories';
 import { createStage } from '../canvasKit';
 import type { View } from '../context';
 import { emptyState, h } from '../dom';
-import { layerBounds, unionRects, type Rect } from '../geometry';
+import { layerBounds, unionRects, type Rect } from '../core/geometry';
 import { ibtn, panelTitle, setPressed, tbtn } from '../ui';
 import { icon, type IconName } from '../icons';
-import type { Layer, Part } from '../model';
-import { pruneBindings, type RigState } from '../rig';
+import type { Layer, Part } from '../core/model';
+import { pruneBindings, type RigState } from '../core/rig';
 import { loadSheet, releaseSheets } from '../sheet';
-import { assetStatus, prefetchAll, type AssetStatus } from '../tracking/assets';
-import { CameraManager } from '../tracking/camera';
-import { STEPS, isCalibrated, type Calibration } from '../tracking/calibration';
-import { TrackingEngine } from '../tracking/engine';
-import { appDetectors } from '../tracking/detectors';
-import { describeTimings } from '../tracking/timings';
-import { resolveMouthMap, type LayerInfo } from '../tracking/mapper';
-import { AnimationEngine } from '../animation/engine';
-import { AvatarRuntime } from '../animation/runtime';
-import { FrameScheduler, browserSchedEnv } from '../animation/scheduler';
-import { ANIM_PROFILES } from '../animation/settings';
-import { loadAnimSettings, loadPresets } from '../animation/storage';
-import { TrackingPipeline, type PipelineState } from '../tracking/pipeline';
+import { assetStatus, prefetchAll, type AssetStatus } from '../platform/web/assets';
+import { CameraManager } from '../core/tracking/camera';
+import { STEPS, isCalibrated, type Calibration } from '../core/tracking/calibration';
+import { TrackingEngine } from '../core/tracking/engine';
+import { appDetectors } from '../platform/web/detectors';
+import { describeTimings } from '../core/tracking/timings';
+import { resolveMouthMap, type LayerInfo } from '../core/tracking/mapper';
+import { AnimationEngine } from '../core/animation/engine';
+import { AvatarRuntime } from '../core/animation/runtime';
+import { FrameScheduler, browserSchedEnv } from '../core/animation/scheduler';
+import { ANIM_PROFILES } from '../core/animation/settings';
+import { loadAnimSettings, loadPresets } from '../storage/animationStore';
+import { TrackingPipeline, type PipelineState } from '../core/tracking/pipeline';
 import {
   MODE_SMOOTHING,
   PART_KEYS,
@@ -34,10 +34,10 @@ import {
   type PartKey,
   type ProfileId,
   type TrackingSettings,
-} from '../tracking/settings';
-import { loadCalibration, loadSettings, resetCalibration, saveCalibration, saveSettings } from '../tracking/storage';
-import { EXPRESSIONS, EXPRESSION_LABELS, MOUTH_LABELS, MOUTH_SHAPES, type Expression } from '../tracking/types';
-import { Viewport } from '../viewport';
+} from '../core/tracking/settings';
+import { loadCalibration, loadSettings, resetCalibration, saveCalibration, saveSettings } from '../storage/trackingStore';
+import { EXPRESSIONS, EXPRESSION_LABELS, MOUTH_LABELS, MOUTH_SHAPES, type Expression } from '../core/tracking/types';
+import { Viewport } from '../core/viewport';
 import { createWorkspace } from '../workspace';
 
 const PRIVACY = [

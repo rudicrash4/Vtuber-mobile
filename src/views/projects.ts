@@ -1,5 +1,5 @@
 import type { View } from '../context';
-import type { Project } from '../db';
+import type { Project } from '../storage/db';
 import { emptyState, formatDate, h } from '../dom';
 
 export const projectsView: View = async (ctx) => {

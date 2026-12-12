@@ -1,6 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { Assembly, Part } from './model';
-import { assertValidRig, pruneBindings, type Rig } from './rig';
+import type { Assembly, Part } from '../core/model';
+import { assertValidRig, pruneBindings, type Rig } from '../core/rig';
 
 export interface Project {
   id: string;

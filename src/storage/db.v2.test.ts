@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { openDB } from 'idb';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Store, pruneAssembly } from './db';
-import { newLayerFromPart, type Assembly, type Part } from './model';
+import { newLayerFromPart, type Assembly, type Part } from '../core/model';
 
 let counter = 0;
 let store: Store;

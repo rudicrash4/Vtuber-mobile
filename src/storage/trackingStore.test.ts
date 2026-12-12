@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { STEPS, CalibrationSession, defaultCalibration, isCalibrated } from './calibration';
-import { defaultSettings } from './settings';
-import { loadCalibration, loadSettings, resetCalibration, saveCalibration, saveSettings, type MetaStore } from './storage';
-import type { FaceFeatures } from './types';
+import { STEPS, CalibrationSession, defaultCalibration, isCalibrated } from '../core/tracking/calibration';
+import { defaultSettings } from '../core/tracking/settings';
+import { loadCalibration, loadSettings, resetCalibration, saveCalibration, saveSettings, type MetaStore } from './trackingStore';
+import type { FaceFeatures } from '../core/tracking/types';
 
 function memStore(): MetaStore & { data: Map<string, unknown> } {
   const data = new Map<string, unknown>();

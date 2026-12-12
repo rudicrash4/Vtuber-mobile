@@ -1,8 +1,8 @@
 // Penyimpanan pengaturan dan kalibrasi tracking di IndexedDB (store `meta`). Tidak menyimpan video,
 // foto, atau landmark mentah: hanya angka pengaturan dan hasil kalibrasi.
 
-import { CALIBRATION_KEY, defaultCalibration, sanitizeCalibration, type Calibration } from './calibration';
-import { SETTINGS_KEY, defaultSettings, sanitizeSettings, type TrackingSettings } from './settings';
+import { CALIBRATION_KEY, defaultCalibration, sanitizeCalibration, type Calibration } from '../core/tracking/calibration';
+import { SETTINGS_KEY, defaultSettings, sanitizeSettings, type TrackingSettings } from '../core/tracking/settings';
 
 export interface MetaStore {
   getMeta<T>(key: string): Promise<T | undefined>;

@@ -1,4 +1,4 @@
-import type { Store } from './db';
+import type { Store } from './storage/db';
 import type { IconName } from './icons';
 
 export interface AppContext {

@@ -7,7 +7,7 @@ import { TrackingEngine, type EngineEnv } from './engine';
 import { frame } from './fixtures';
 import { TrackingPipeline } from './pipeline';
 import { defaultSettings } from './settings';
-import { assetUrl, fetchBytes, loadManifest } from './assets';
+import { assetUrl, fetchBytes, loadManifest } from '../../platform/web/assets';
 
 // ---- kamera palsu ----
 class FakeTrack {

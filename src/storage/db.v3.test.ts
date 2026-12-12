@@ -2,8 +2,8 @@ import 'fake-indexeddb/auto';
 import { openDB } from 'idb';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DB_VERSION, Store } from './db';
-import { newLayerFromPart, type Assembly, type Part } from './model';
-import { makeBone, type Rig } from './rig';
+import { newLayerFromPart, type Assembly, type Part } from '../core/model';
+import { makeBone, type Rig } from '../core/rig';
 
 let counter = 0;
 let store: Store;

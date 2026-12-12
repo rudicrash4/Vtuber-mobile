@@ -1,9 +1,9 @@
 // Pemuatan sprite sheet ke ImageBitmap dan pembacaan piksel per pita/area.
 // Byte PNG asli di IndexedDB tidak pernah diubah; semua pemrosesan hanya membaca.
 
-import type { SpriteAsset } from './db';
-import type { Rect } from './geometry';
-import type { BandReader } from './slicing';
+import type { SpriteAsset } from './storage/db';
+import type { Rect } from './core/geometry';
+import type { BandReader } from './core/slicing';
 
 const cache = new Map<string, Promise<ImageBitmap>>();
 

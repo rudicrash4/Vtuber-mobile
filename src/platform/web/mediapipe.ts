@@ -3,8 +3,8 @@
 // dari situs sendiri (lihat assets.ts). Tidak ada CDN dan tidak ada data yang dikirim ke luar.
 
 import { assetUrl, fetchBytes, loadManifest } from './assets';
-import { ModelLoadError, type Detector, type DetectorLoader, type Want } from './detector';
-import type { DetectionFrame, Landmark } from './types';
+import { ModelLoadError, type Detector, type DetectorLoader, type Want } from '../../core/tracking/detector';
+import type { DetectionFrame, Landmark } from '../../core/tracking/types';
 
 interface MpLandmark {
   x: number;

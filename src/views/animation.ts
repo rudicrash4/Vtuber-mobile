@@ -1,32 +1,32 @@
 // Animasi & Physics (Fase 5): workspace #/animasi. Memakai sprite, rakitan, dan rig proyek yang sama dengan
 // Rakit/Tulang/Lacak. Avatar digerakkan oleh AvatarRuntime (animasi + physics + tracking opsional).
 
-import { transformOf } from '../assemblyOps';
+import { transformOf } from '../core/assemblyOps';
 import { createStage } from '../canvasKit';
 import type { View } from '../context';
 import { emptyState, h } from '../dom';
-import { layerBounds, unionRects, type Rect } from '../geometry';
+import { layerBounds, unionRects, type Rect } from '../core/geometry';
 import { ibtn, panelTitle, setPressed, tbtn } from '../ui';
-import type { Layer, Part } from '../model';
-import { pruneBindings, ROLE_LABELS, type RigState } from '../rig';
+import type { Layer, Part } from '../core/model';
+import { pruneBindings, ROLE_LABELS, type RigState } from '../core/rig';
 import { loadSheet, releaseSheets } from '../sheet';
-import { newCustomClip, MAX_CUSTOM, MAX_WAVES } from '../animation/clips';
-import { AnimationEngine } from '../animation/engine';
-import { hasExpressionSprite } from '../animation/blend';
-import { eligibleBones, isBoneEnabled } from '../animation/physics';
-import { AvatarRuntime, physicsParams } from '../animation/runtime';
-import { FrameScheduler, browserSchedEnv } from '../animation/scheduler';
-import { ANIM_PROFILES, type AnimSettings } from '../animation/settings';
-import { loadAnimSettings, loadPresets, saveAnimSettings, savePresets } from '../animation/storage';
-import { ANIM_CHANNELS, CHANNEL_LABELS, type Clip, type Wave } from '../animation/types';
-import { CameraManager } from '../tracking/camera';
-import { TrackingEngine } from '../tracking/engine';
-import { appDetectors } from '../tracking/detectors';
-import type { LayerInfo } from '../tracking/mapper';
-import { TrackingPipeline } from '../tracking/pipeline';
-import { loadCalibration, loadSettings } from '../tracking/storage';
-import { EXPRESSIONS, EXPRESSION_LABELS, MOUTH_LABELS, MOUTH_SHAPES, type Expression, type MouthShape } from '../tracking/types';
-import { Viewport } from '../viewport';
+import { newCustomClip, MAX_CUSTOM, MAX_WAVES } from '../core/animation/clips';
+import { AnimationEngine } from '../core/animation/engine';
+import { hasExpressionSprite } from '../core/animation/blend';
+import { eligibleBones, isBoneEnabled } from '../core/animation/physics';
+import { AvatarRuntime, physicsParams } from '../core/animation/runtime';
+import { FrameScheduler, browserSchedEnv } from '../core/animation/scheduler';
+import { ANIM_PROFILES, type AnimSettings } from '../core/animation/settings';
+import { loadAnimSettings, loadPresets, saveAnimSettings, savePresets } from '../storage/animationStore';
+import { ANIM_CHANNELS, CHANNEL_LABELS, type Clip, type Wave } from '../core/animation/types';
+import { CameraManager } from '../core/tracking/camera';
+import { TrackingEngine } from '../core/tracking/engine';
+import { appDetectors } from '../platform/web/detectors';
+import type { LayerInfo } from '../core/tracking/mapper';
+import { TrackingPipeline } from '../core/tracking/pipeline';
+import { loadCalibration, loadSettings } from '../storage/trackingStore';
+import { EXPRESSIONS, EXPRESSION_LABELS, MOUTH_LABELS, MOUTH_SHAPES, type Expression, type MouthShape } from '../core/tracking/types';
+import { Viewport } from '../core/viewport';
 import { createWorkspace } from '../workspace';
 import { check, pct, sec, seg, selectField, slider, statRow } from './controls';
 

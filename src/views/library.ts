@@ -1,7 +1,7 @@
 import type { View } from '../context';
-import type { SpriteAsset } from '../db';
+import type { SpriteAsset } from '../storage/db';
 import { emptyState, formatDate, h } from '../dom';
-import { LIMITS, formatBytes, validateSpriteSheet } from '../validation';
+import { LIMITS, formatBytes, validateSpriteSheet } from '../core/validation';
 
 export const libraryView: View = async (ctx) => {
   const projectId = ctx.getCurrentProjectId();

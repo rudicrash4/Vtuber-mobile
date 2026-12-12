@@ -2,7 +2,7 @@
 // Berkas diletakkan di dist saat build oleh scripts/fetch-tracking-assets.mjs, dan di-cache Service
 // Worker (CacheFirst) setelah diunduh pertama kali sehingga dapat dipakai offline.
 
-import { ModelLoadError } from './detector';
+import { ModelLoadError } from '../../core/tracking/detector';
 
 export interface AssetEntry {
   /** path relatif terhadap base situs, mis. models/face_landmarker.task */
