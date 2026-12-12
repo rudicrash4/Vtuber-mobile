@@ -1,5 +1,21 @@
 # Changelog
 
+## [Belum dirilis] — Fase 4: Face & Body Tracking (0.4.0)
+
+### Ditambahkan
+- **Halaman Lacak** (`#/lacak`): kamera hanya menyala setelah tombol Mulai; pratinjau, ganti kamera, status izin/kamera/tracking, galat berbahasa Indonesia, kamera mati saat Berhenti, saat pindah halaman, dan saat tab disembunyikan.
+- **Face tracking** (MediaPipe Face Landmarker): posisi/rotasi/miring kepala, perkiraan arah pandang, kedip kiri/kanan, bukaan mata, bukaan/lebar mulut dan bentuk (tutup/kecil/sedang/lebar/senyum), ekspresi otomatis atau manual (kunci manual menang atas otomatis).
+- **Body tracking** (Pose Landmarker lite): bahu, pinggul (diperkirakan dari bahu bila tidak terlihat), condong dan rotasi badan.
+- **Kalibrasi 9 tahap** (disimpan di IndexedDB, tidak wajib, bisa direset), pengaturan sensitivitas kepala/mata/mulut/badan, penghalusan (One-Euro), rentang gerak, mode Langsung/Halus, profil Performa/Seimbang/Kualitas, pemulihan saat tracking hilang.
+- Transform **runtime** pada avatar: rangka dan layer pengguna tidak diubah; batas rotasi bone dihormati; kembali ke netral halus saat berhenti.
+- Aset MediaPipe (WASM + model, Apache-2.0) diambil saat build dan dilayani dari situs sendiri; cache offline setelah unduhan pertama (`vts-tracking-assets-v1`); tombol "Unduh untuk offline".
+- Navigasi bawah 7 item (tambah Lacak). Penyimpanan pengaturan/kalibrasi di store `meta` (tanpa migrasi DB).
+
+### Keterbatasan yang diketahui
+- Belum diuji dengan model MediaPipe asli, kamera fisik, maupun Android; uji browser memakai detektor palsu dan kamera palsu Chromium.
+- Arah pandang dan ekspresi adalah perkiraan; "merona" hanya manual; tidak ada lip-sync audio; inferensi di thread utama.
+- Target FPS profil adalah sasaran, bukan jaminan.
+
 ## [Belum dirilis] — Fase 3: Bone Editor + redesain UX editor (0.3.0)
 
 ### Ditambahkan
