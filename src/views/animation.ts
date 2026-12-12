@@ -6,6 +6,8 @@ import { createStage } from '../canvasKit';
 import type { View } from '../context';
 import { emptyState, h } from '../dom';
 import { layerBounds, unionRects, type Rect } from '../core/geometry';
+import { icon } from '../icons';
+import { describeTimings } from '../core/tracking/timings';
 import { ibtn, panelTitle, setPressed, tbtn } from '../ui';
 import type { Layer, Part } from '../core/model';
 import { pruneBindings, ROLE_LABELS, type RigState } from '../core/rig';
@@ -83,7 +85,8 @@ export const animationView: View = async (ctx) => {
   const calibration = await loadCalibration(ctx.store);
   const pipeline = new TrackingPipeline(trackSettings, calibration);
 
-  const ws = createWorkspace({ title: `Animasi: ${project.name}`, backHref: '#/tulang', backLabel: 'Kembali ke Bone Editor' });
+  const ws = createWorkspace({
+    compactPanels: true, title: `Animasi: ${project.name}`, backHref: '#/tulang', backLabel: 'Kembali ke Bone Editor' });
   ws.setSave('saved');
   const say = (t: string, k: 'ok' | 'err' | 'info' = 'info') => ws.toast(t, k);
 
@@ -125,7 +128,8 @@ export const animationView: View = async (ctx) => {
       }
     },
     (w, hh) => fitView(w, hh),
-    (w, hh, pw, ph) => vp.panBy((w - pw) / 2, (hh - ph) / 2),
+    // pratinjau tanpa gestur pan/zoom: selalu pas dengan area yang tersisa saat panel dibuka/ditutup
+    (w, hh) => fitView(w, hh),
     vp,
   );
   const procVideo = h('video', { class: 'trk-proc', playsinline: true, muted: true, 'aria-hidden': 'true', tabindex: '-1' });
@@ -446,6 +450,7 @@ export const animationView: View = async (ctx) => {
       statRow('Waktu frame', m.frameMs ? `${m.frameMs.toFixed(1)} ms` : '-'),
       statRow('Tracking wajah', on ? (runtime.state.faceLive ? 'Terdeteksi' : 'Hilang/mencari') : 'Nonaktif'),
       statRow('Tracking badan', on ? (runtime.state.bodyLive ? 'Terdeteksi' : 'Hilang/mencari') : 'Nonaktif'),
+      ...(track.timings.previewMs !== undefined ? [panelTitle('Waktu startup kamera'), ...describeTimings(track.timings).map((r) => statRow(r.label, r.value))] : []),
     );
     const err = track.error;
     camErr.hidden = !err;
@@ -454,14 +459,21 @@ export const animationView: View = async (ctx) => {
 
   // ---------- HUD ----------
   const hud = h('div', { class: 'trk-hud', role: 'status', 'aria-live': 'polite' });
-  ws.setCanvasOverlay([hud]);
+  const banner = h('div', { class: 'ws-banner', role: 'alert', hidden: true });
+  function renderBanner() {
+    const err = track.state === 'galat' ? track.error : null;
+    banner.hidden = !err;
+    put(banner, ...(err ? [h('p', {}, err.message), ibtn('sync', 'Coba lagi', () => void track.start(), { cls: 'tool-btn', text: 'Coba lagi' }), ibtn('x', 'Tutup pesan', () => { track.dismissError(); }, { cls: 'tool-btn', text: 'Tutup' })] : []));
+  }
+  ws.setCanvasOverlay([hud, banner]);
   let lastUi = 0;
   function renderHud() {
     const s = runtime.state;
     put(hud, 
-      h('span', { class: `trk-chip${anim.isPaused ? ' warn' : ' ok'}` }, anim.isPaused ? 'Animasi dijeda' : 'Animasi aktif'),
+      anim.isPaused ? h('span', { class: 'trk-chip warn' }, 'Animasi dijeda') : null,
       track.state === 'berjalan' ? h('span', { class: `trk-chip${s.faceLive ? ' ok' : ' warn'}` }, s.faceLive ? 'Terlacak' : 'Tracking hilang') : null,
-      h('span', { class: 'trk-chip' }, `${EXPRESSION_LABELS[s.expression]} (${SOURCE_LABEL[s.expressionSource]})`),
+      // ekspresi hanya ditampilkan bila bukan netral (HUD tetap sederhana)
+      s.expression !== 'netral' ? h('span', { class: 'trk-chip' }, `${EXPRESSION_LABELS[s.expression]} (${SOURCE_LABEL[s.expressionSource]})`) : null,
     );
   }
   function onFrameUi() {
@@ -476,7 +488,7 @@ export const animationView: View = async (ctx) => {
       if (box) put(box, statRow('Ekspresi aktif', `${EXPRESSION_LABELS[runtime.state.expression]} (${SOURCE_LABEL[runtime.state.expressionSource]})`), statRow('Bentuk mulut', MOUTH_LABELS[runtime.state.mouth]));
     }
   }
-  track.onState(() => { syncTools(); if (ws.isPanelVisible('performa')) refreshPerf(); renderHud(); if (track.state === 'galat' && track.error) say(track.error.message, 'err'); });
+  track.onState(() => { syncTools(); renderBanner(); if (ws.isPanelVisible('performa')) refreshPerf(); renderHud(); if (track.state === 'galat' && track.error) say(track.error.message, 'err'); });
 
   // ---------- toolbar ----------
   const btnPause = ibtn('pause', 'Jeda animasi', () => { if (anim.isPaused) anim.resume(); else anim.pause(); runtime.wake(); syncTools(); refreshStatuses(); }, { cls: 'tool-btn', text: 'Jeda' });
@@ -488,6 +500,7 @@ export const animationView: View = async (ctx) => {
     btnPause.title = btnPause.getAttribute('aria-label') ?? '';
     const t = btnPause.querySelector('.ibtn-text');
     if (t) t.textContent = paused ? 'Lanjut' : 'Jeda';
+    btnPause.querySelector('svg')?.replaceWith(icon(paused ? 'play' : 'pause'));
     setPressed(btnPause, paused);
     const on = track.state === 'berjalan' || track.busy;
     btnCam.setAttribute('aria-label', on ? 'Berhenti tracking kamera' : 'Mulai tracking kamera');
@@ -534,6 +547,5 @@ export const animationView: View = async (ctx) => {
   renderHud();
   syncTools();
   sched.wake();
-  ws.openPanel('preset');
   return ws.el;
 };

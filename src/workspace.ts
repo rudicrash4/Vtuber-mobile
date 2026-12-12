@@ -30,6 +30,11 @@ export interface WorkspaceOptions {
   title: string;
   backHref: string;
   backLabel: string;
+  /**
+   * Mode ringkas: toolbar hanya memuat satu tombol "Pengaturan" untuk semua panel (bukan satu tombol per panel);
+   * perpindahan antarpanel lewat tab di dalam panel. Dipakai bila panel banyak (mis. Animasi) agar toolbar tidak sesak.
+   */
+  compactPanels?: boolean;
 }
 
 export type SaveState = 'saved' | 'saving' | 'error';
@@ -60,6 +65,7 @@ export interface Workspace {
 const WIDE_QUERY = '(min-width: 900px)';
 const SHEET_KEY = 'vts.sheetH';
 const SHEET_MIN = 120;
+const SETTINGS_ID = '__pengaturan';
 
 /** Tinggi pilihan pengguna; null = belum pernah diatur (pakai proporsi layar). */
 function readSheetH(): number | null {
@@ -82,6 +88,8 @@ function writeSheetH(v: number): void {
 }
 
 export function createWorkspace(opts: WorkspaceOptions): Workspace {
+  const compact = !!opts.compactPanels;
+  const sideOf = (p: PanelDef): 'left' | 'right' => (compact ? 'right' : p.side);
   const mq = window.matchMedia(WIDE_QUERY);
   let wide = mq.matches;
   let panels: PanelDef[] = [];
@@ -179,7 +187,7 @@ export function createWorkspace(opts: WorkspaceOptions): Workspace {
   const panelBtnBox = h('div', { class: 'tool-group panels' });
   toolbar.append(toolsBox, h('span', { class: 'tool-sep', 'aria-hidden': 'true' }), panelBtnBox);
 
-  const root = h('div', { class: 'ws' }, header, menuEl, main, toolbar);
+  const root = h('div', { class: compact ? 'ws compact' : 'ws' }, header, menuEl, main, toolbar);
 
   // ---------- Ukuran bottom sheet ----------
   function maxSheetH(): number {
@@ -189,7 +197,8 @@ export function createWorkspace(opts: WorkspaceOptions): Workspace {
   /** Menerapkan tinggi yang diinginkan, dibatasi ruang yang tersedia (nilai keinginan tidak berubah). */
   function applySheetH() {
     // tanpa pilihan pengguna: sekitar separuh area kerja agar daftar punya ruang dan kanvas tetap terlihat
-    const want = sheetH ?? Math.min(520, Math.max(280, main.getBoundingClientRect().height * 0.55));
+    // mode ringkas memberi lebih banyak ruang untuk pratinjau karakter
+    const want = sheetH ?? Math.min(520, Math.max(240, main.getBoundingClientRect().height * (compact ? 0.42 : 0.55)));
     const shown = Math.max(SHEET_MIN, Math.min(want, maxSheetH()));
     root.style.setProperty('--sheet-h', `${Math.round(shown)}px`);
   }
@@ -241,7 +250,7 @@ export function createWorkspace(opts: WorkspaceOptions): Workspace {
 
   // ---------- Render panel ----------
   const byId = (id: string) => panels.find((p) => p.id === id);
-  const sidePanels = (side: 'left' | 'right') => panels.filter((p) => p.side === side);
+  const sidePanels = (side: 'left' | 'right') => panels.filter((p) => sideOf(p) === side);
 
   function tabButtons(defs: PanelDef[], active: string, onPick: (id: string) => void): HTMLElement[] {
     return defs.map((p) => {
@@ -318,7 +327,8 @@ export function createWorkspace(opts: WorkspaceOptions): Workspace {
     // tombol panel pada toolbar
     const vis = new Set(visibleIds());
     for (const b of panelBtnBox.querySelectorAll<HTMLElement>('[data-panel]')) {
-      setPressed(b, vis.has(b.getAttribute('data-panel')!) && isColumnOpen(b.getAttribute('data-panel')!));
+      const id = b.getAttribute('data-panel')!;
+      setPressed(b, id === SETTINGS_ID ? [...vis].some(isColumnOpen) : vis.has(id) && isColumnOpen(id));
     }
 
     const now = new Set(visibleIds().filter(isColumnOpen));
@@ -329,7 +339,7 @@ export function createWorkspace(opts: WorkspaceOptions): Workspace {
   function isColumnOpen(id: string): boolean {
     const p = byId(id);
     if (!p) return false;
-    if (wide) return !sideHidden[p.side] && sideTab[p.side] === id;
+    if (wide) return !sideHidden[sideOf(p)] && sideTab[sideOf(p)] === id;
     return sheetOpen && sheetTab === id;
   }
 
@@ -337,11 +347,12 @@ export function createWorkspace(opts: WorkspaceOptions): Workspace {
     const p = byId(id);
     if (!p) return;
     if (wide) {
+      const side = sideOf(p);
       if (isColumnOpen(id)) {
-        sideHidden[p.side] = true;
+        sideHidden[side] = true;
       } else {
-        sideHidden[p.side] = false;
-        sideTab[p.side] = id;
+        sideHidden[side] = false;
+        sideTab[side] = id;
       }
     } else if (isColumnOpen(id)) {
       sheetOpen = false;
@@ -356,13 +367,27 @@ export function createWorkspace(opts: WorkspaceOptions): Workspace {
     const p = byId(id);
     if (!p) return;
     if (wide) {
-      sideHidden[p.side] = false;
-      sideTab[p.side] = id;
+      sideHidden[sideOf(p)] = false;
+      sideTab[sideOf(p)] = id;
     } else {
       sheetOpen = true;
       sheetTab = id;
     }
     render();
+  }
+
+  /** Tombol "Pengaturan" (mode ringkas): membuka panel terakhir dipakai, atau menutup bila sudah terbuka. */
+  function toggleSettings() {
+    const anyOpen = panels.some((p) => isColumnOpen(p.id));
+    if (anyOpen) {
+      if (wide) sideHidden.right = true;
+      else sheetOpen = false;
+      render();
+      return;
+    }
+    const last = wide ? sideTab.right : sheetTab;
+    const id = byId(last) ? last : (panels[0]?.id ?? '');
+    if (id) openPanel(id);
   }
 
   function closePanels() {
@@ -393,6 +418,13 @@ export function createWorkspace(opts: WorkspaceOptions): Workspace {
     },
     setPanels(defs) {
       panels = defs;
+      if (compact) {
+        const b = ibtn('sliders', 'Pengaturan', () => toggleSettings(), { cls: 'tool-btn', text: 'Pengaturan', pressed: false });
+        b.setAttribute('data-panel', SETTINGS_ID);
+        panelBtnBox.replaceChildren(b);
+        render();
+        return;
+      }
       panelBtnBox.replaceChildren(
         ...defs.map((p) => {
           const b = ibtn(p.icon, p.label, () => togglePanel(p.id), { cls: 'tool-btn', text: p.label, pressed: false });

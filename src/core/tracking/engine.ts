@@ -136,6 +136,14 @@ export class TrackingEngine {
     for (const l of [...this.listeners]) l(s);
   }
 
+  /** Menutup pesan galat (kembali ke berhenti) tanpa memulai ulang. */
+  dismissError(): void {
+    if (this.state !== 'galat') return;
+    this.error = null;
+    this.state = 'berhenti';
+    this.emitState();
+  }
+
   get busy(): boolean {
     return this.state === 'memulai' || this.state === 'berjalan';
   }
