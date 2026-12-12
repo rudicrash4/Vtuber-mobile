@@ -1,3 +1,4 @@
+import { webCapabilities } from '../platform/web/capabilities';
 import type { View } from '../context';
 import { icon } from '../icons';
 import { h, formatDate } from '../dom';
@@ -51,21 +52,14 @@ export const homeView: View = async (ctx) => {
   paintStatus();
   ctx.onLeave(subscribeStatus(paintStatus));
 
-  if (navigator.storage?.estimate) {
-    navigator.storage
-      .estimate()
-      .then((e) => {
-        storageValue.textContent =
-          e.usage !== undefined && e.quota !== undefined
-            ? `${formatBytes(e.usage)} terpakai dari perkiraan kuota ${formatBytes(e.quota)}`
-            : 'Tidak tersedia';
-      })
-      .catch(() => {
-        storageValue.textContent = 'Tidak tersedia';
-      });
-  } else {
-    storageValue.textContent = 'Tidak didukung browser ini';
-  }
+  webCapabilities
+    .storageEstimate()
+    .then((e) => {
+      storageValue.textContent = e ? `${formatBytes(e.usage)} terpakai dari perkiraan kuota ${formatBytes(e.quota)}` : 'Tidak didukung browser ini';
+    })
+    .catch(() => {
+      storageValue.textContent = 'Tidak tersedia';
+    });
 
   return h(
     'div',

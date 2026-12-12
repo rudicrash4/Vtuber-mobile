@@ -5,6 +5,7 @@
 // - `dispose()` melepas kamera, model, dan listener (dipanggil saat berpindah halaman).
 
 import { CameraError, type CameraManager } from './camera';
+import type { VideoSurface } from '../../platform/ports';
 import { ModelLoadError, type Detector, type LoadPhase } from './detector';
 import type { DetectorLease, DetectorProvider } from './detectorManager';
 import type { TrackingPipeline, PipelineState } from './pipeline';
@@ -54,32 +55,10 @@ export interface StartupTimings {
 export interface EngineEnv {
   now(): number;
   /** menjadwalkan callback frame berikutnya; mengembalikan id */
-  schedule(cb: (t: number) => void, video: HTMLVideoElement | null): number;
-  cancel(id: number, video: HTMLVideoElement | null): void;
+  schedule(cb: (t: number) => void, video: VideoSurface | null): number;
+  cancel(id: number, video: VideoSurface | null): void;
   isHidden(): boolean;
   onVisibility(cb: () => void): () => void;
-}
-
-export function browserEnv(): EngineEnv {
-  return {
-    now: () => performance.now(),
-    schedule(cb, video) {
-      // video === null: tanpa kamera (mis. fase kembali ke netral), sehingga requestVideoFrameCallback tidak akan terpanggil
-      const v = video as (HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now: number) => void) => number }) | null;
-      if (v && typeof v.requestVideoFrameCallback === 'function') return v.requestVideoFrameCallback(() => cb(performance.now()));
-      return requestAnimationFrame((t) => cb(t));
-    },
-    cancel(id, video) {
-      const v = video as (HTMLVideoElement & { cancelVideoFrameCallback?: (id: number) => void; requestVideoFrameCallback?: unknown }) | null;
-      if (v && typeof v.requestVideoFrameCallback === 'function') v.cancelVideoFrameCallback?.(id);
-      else cancelAnimationFrame(id);
-    },
-    isHidden: () => document.visibilityState === 'hidden',
-    onVisibility(cb) {
-      document.addEventListener('visibilitychange', cb);
-      return () => document.removeEventListener('visibilitychange', cb);
-    },
-  };
 }
 
 const MAX_CONSECUTIVE_FAILURES = 5;
@@ -106,7 +85,7 @@ export class TrackingEngine {
   private awaitingFirst = false;
   private poseTried = false;
   private loopId: number | null = null;
-  private loopVideo: HTMLVideoElement | null = null;
+  private loopVideo: VideoSurface | null = null;
   private running = false; // loop deteksi aktif
   private settling = false; // loop hanya memajukan pipeline ke netral
   /** true bila scheduler luar (Fase 5) yang memajukan pipeline ke netral; engine tidak membuat loop sendiri */
@@ -127,9 +106,9 @@ export class TrackingEngine {
   constructor(
     private readonly camera: CameraManager,
     private readonly pipeline: TrackingPipeline,
-    private readonly video: HTMLVideoElement,
+    private readonly video: VideoSurface,
     private readonly detectors: DetectorProvider,
-    private readonly env: EngineEnv = browserEnv(),
+    private readonly env: EngineEnv,
   ) {
     this.offVis = env.onVisibility(() => {
       if (env.isHidden() && (this.state === 'berjalan' || this.state === 'memulai')) {
@@ -332,7 +311,7 @@ export class TrackingEngine {
 
   /** Mengukur frame video pertama (bila API tersedia); selain itu memakai saat pratinjau mulai diputar. */
   private watchFirstFrame(token: number, since: () => number): void {
-    const v = this.video as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number };
+    const v = this.video as VideoSurface & { requestVideoFrameCallback?: (cb: () => void) => number };
     if (typeof v.requestVideoFrameCallback === 'function') {
       v.requestVideoFrameCallback(() => {
         if (token === this.startToken && this.timings.firstFrameMs === undefined) this.timings.firstFrameMs = since();

@@ -42,7 +42,8 @@ import {
 import { DEFAULT_FRAME, TEMPLATES, templateById, type Frame } from '../core/rigTemplates';
 import { loadSheet, partThumbnail, releaseSheets } from '../sheet';
 import { ibtn, lazyThumb, listToolbar, numberField, panelTitle, replaceKeepScroll, setPressed, tbtn } from '../ui';
-import { Viewport, attachGestures } from '../core/viewport';
+import { Viewport } from '../core/viewport';
+import { attachGestures } from '../gestures';
 import { createWorkspace } from '../workspace';
 
 type Tool = 'pilih' | 'tambah' | 'pose';

@@ -2,6 +2,7 @@
 // Pustaka dimuat dinamis (chunk terpisah) hanya saat pengguna menekan Mulai; WASM dan model dilayani
 // dari situs sendiri (lihat assets.ts). Tidak ada CDN dan tidak ada data yang dikirim ke luar.
 
+import type { VideoSurface } from '../ports';
 import { assetUrl, fetchBytes, loadManifest } from './assets';
 import { ModelLoadError, type Detector, type DetectorLoader, type Want } from '../../core/tracking/detector';
 import type { DetectionFrame, Landmark } from '../../core/tracking/types';
@@ -65,7 +66,8 @@ class MediapipeDetector implements Detector {
     }
   }
 
-  detect(video: HTMLVideoElement, tMs: number, want: Want): DetectionFrame {
+  detect(surface: VideoSurface, tMs: number, want: Want): DetectionFrame {
+    const video = surface as unknown as HTMLVideoElement; // implementasi web: VideoSurface adalah HTMLVideoElement
     // MediaPipe mensyaratkan stempel waktu naik; paksa naik walau jam berhenti/duplikat.
     const ts = Math.max(Math.round(tMs), this.lastTs + 1);
     this.lastTs = ts;

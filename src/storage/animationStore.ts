@@ -1,12 +1,9 @@
+import type { MetaStore } from '../platform/ports';
 import { sanitizeClips } from '../core/animation/clips';
 import { PRESETS_KEY, sanitizeSettings, settingsKey, type AnimSettings } from '../core/animation/settings';
 import type { Clip } from '../core/animation/types';
 
-export interface MetaStore {
-  getMeta<T>(key: string): Promise<T | undefined>;
-  setMeta(key: string, value: unknown): Promise<void>;
-  deleteMeta(key: string): Promise<void>;
-}
+export type { MetaStore };
 
 export async function loadAnimSettings(store: MetaStore, projectId: string): Promise<AnimSettings> {
   return sanitizeSettings(await store.getMeta<unknown>(settingsKey(projectId)));

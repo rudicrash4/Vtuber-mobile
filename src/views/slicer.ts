@@ -22,7 +22,8 @@ import type { Part } from '../core/model';
 import { checkerPattern, loadSheet, makeBandReader, partThumbnail, readRegion, releaseSheets } from '../sheet';
 import { DEFAULT_SLICE_OPTIONS, defaultPartName, detectPartsStreaming, opaqueBounds } from '../core/slicing';
 import { ibtn, lazyThumb, listToolbar, panelTitle, replaceKeepScroll, setPressed, tbtn } from '../ui';
-import { Viewport, attachGestures } from '../core/viewport';
+import { Viewport } from '../core/viewport';
+import { attachGestures } from '../gestures';
 import { createWorkspace } from '../workspace';
 
 type Draft = Pick<Part, 'id' | 'name' | 'category' | 'x' | 'y' | 'w' | 'h'>;

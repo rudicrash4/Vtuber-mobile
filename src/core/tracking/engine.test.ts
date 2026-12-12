@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CameraError, CameraManager, mapCameraError, type CameraEnv } from './camera';
+import { CameraError, CameraManager } from './camera';
+import { WebCameraSource, mapCameraError, type CameraEnv } from '../../platform/web/camera';
 import type { Detector, DetectorLoader } from './detector';
 import { DetectorManager, type ManagerTimers } from './detectorManager';
 import { ModelLoadError } from './detector';
@@ -49,7 +50,7 @@ const REQ = { width: 640, height: 480, frameRate: 30 };
 describe('CameraManager', () => {
   it('tidak menyalakan kamera sebelum start(); membaca izin tanpa dialog', async () => {
     const { env, streams } = camEnv();
-    const cam = new CameraManager(env);
+    const cam = new CameraManager(new WebCameraSource(env));
     expect(await cam.refreshPermission()).toBe('prompt');
     expect(cam.status).toBe('mati');
     expect(streams).toHaveLength(0);
@@ -57,7 +58,7 @@ describe('CameraManager', () => {
 
   it('start: kamera depan diutamakan, status aktif, daftar kamera terisi', async () => {
     const { env, calls } = camEnv();
-    const cam = new CameraManager(env);
+    const cam = new CameraManager(new WebCameraSource(env));
     await cam.start(REQ);
     await new Promise((r) => setTimeout(r, 0)); // enumerasi perangkat berjalan di latar belakang
     expect(cam.status).toBe('aktif');
@@ -69,7 +70,7 @@ describe('CameraManager', () => {
 
   it('stop mematikan semua track dan aman dipanggil berulang', async () => {
     const { env, streams } = camEnv();
-    const cam = new CameraManager(env);
+    const cam = new CameraManager(new WebCameraSource(env));
     await cam.start(REQ);
     cam.stop();
     cam.stop();
@@ -80,7 +81,7 @@ describe('CameraManager', () => {
 
   it('start ulang menghentikan stream lama lebih dulu', async () => {
     const { env, streams } = camEnv();
-    const cam = new CameraManager(env);
+    const cam = new CameraManager(new WebCameraSource(env));
     await cam.start(REQ);
     await cam.start({ ...REQ, deviceId: 'cam-1' });
     expect(streams[0].track.stopped).toBe(true);
@@ -89,7 +90,7 @@ describe('CameraManager', () => {
 
   it('izin ditolak: pesan jelas dan status denied', async () => {
     const { env } = camEnv({ fail: 'NotAllowedError' });
-    const cam = new CameraManager(env);
+    const cam = new CameraManager(new WebCameraSource(env));
     await expect(cam.start(REQ)).rejects.toThrow('Izin kamera ditolak');
     expect(cam.permission).toBe('denied');
     expect(cam.status).toBe('galat');
@@ -97,11 +98,11 @@ describe('CameraManager', () => {
   });
 
   it('kamera tidak ada / sibuk / tidak didukung / tidak aman', async () => {
-    await expect(new CameraManager(camEnv({ fail: 'NotFoundError' }).env).start(REQ)).rejects.toThrow('Kamera tidak ditemukan');
-    await expect(new CameraManager(camEnv({ fail: 'NotReadableError' }).env).start(REQ)).rejects.toThrow('sedang dipakai');
-    await expect(new CameraManager(camEnv({ noMedia: true }).env).start(REQ)).rejects.toThrow('tidak mendukung');
-    await expect(new CameraManager(camEnv({ noMedia: true, secure: false }).env).start(REQ)).rejects.toThrow('HTTPS');
-    expect(new CameraManager(camEnv({ noMedia: true }).env).supported).toBe(false);
+    await expect(new CameraManager(new WebCameraSource(camEnv({ fail: 'NotFoundError' }).env)).start(REQ)).rejects.toThrow('Kamera tidak ditemukan');
+    await expect(new CameraManager(new WebCameraSource(camEnv({ fail: 'NotReadableError' }).env)).start(REQ)).rejects.toThrow('sedang dipakai');
+    await expect(new CameraManager(new WebCameraSource(camEnv({ noMedia: true }).env)).start(REQ)).rejects.toThrow('tidak mendukung');
+    await expect(new CameraManager(new WebCameraSource(camEnv({ noMedia: true, secure: false }).env)).start(REQ)).rejects.toThrow('HTTPS');
+    expect(new CameraManager(new WebCameraSource(camEnv({ noMedia: true }).env)).supported).toBe(false);
   });
 
   it('batasan terlalu ketat: dicoba ulang dengan batasan lebih longgar', async () => {
@@ -112,7 +113,7 @@ describe('CameraManager', () => {
       if (n++ === 0) { const e = new Error('o'); e.name = 'OverconstrainedError'; throw e; }
       return orig(c);
     };
-    const cam = new CameraManager(env);
+    const cam = new CameraManager(new WebCameraSource(env));
     await cam.start(REQ);
     expect(cam.status).toBe('aktif');
     expect(calls).toHaveLength(1);
@@ -120,7 +121,7 @@ describe('CameraManager', () => {
 
   it('track berakhir sendiri (dicabut): status galat dengan pesan, stream dilepas', async () => {
     const { env, streams } = camEnv();
-    const cam = new CameraManager(env);
+    const cam = new CameraManager(new WebCameraSource(env));
     await cam.start(REQ);
     streams[0].track.end();
     expect(cam.status).toBe('galat');
@@ -183,7 +184,7 @@ class FakeDetector implements Detector {
 }
 function harness(opts: { settings?: Partial<ReturnType<typeof defaultSettings>>; loader?: DetectorLoader; camFail?: string; idle?: boolean; camOpts?: Parameters<typeof camEnv>[0] } = {}): Harness {
   const { env, streams } = camEnv({ fail: opts.camFail, ...opts.camOpts });
-  const cam = new CameraManager(env);
+  const cam = new CameraManager(new WebCameraSource(env));
   const settings = { ...defaultSettings(), mode: 'direct' as const, smoothing: 0, lostRecovery: 0.3, ...opts.settings };
   const pipeline = new TrackingPipeline(settings);
   const video = new FakeVideo();
@@ -590,7 +591,7 @@ describe('CameraManager: pembatalan', () => {
     let open!: () => void;
     const gate = new Promise<void>((r) => { open = r; });
     const { env, streams } = camEnv({ gate });
-    const cam = new CameraManager(env);
+    const cam = new CameraManager(new WebCameraSource(env));
     const p1 = cam.start(REQ).catch((e) => e);
     cam.stop();
     const p2 = cam.start(REQ);

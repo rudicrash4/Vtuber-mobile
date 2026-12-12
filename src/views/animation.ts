@@ -15,7 +15,9 @@ import { AnimationEngine } from '../core/animation/engine';
 import { hasExpressionSprite } from '../core/animation/blend';
 import { eligibleBones, isBoneEnabled } from '../core/animation/physics';
 import { AvatarRuntime, physicsParams } from '../core/animation/runtime';
-import { FrameScheduler, browserSchedEnv } from '../core/animation/scheduler';
+import { FrameScheduler } from '../core/animation/scheduler';
+import { browserSchedEnv, browserEngineEnv } from '../platform/web/env';
+import { WebCameraSource } from '../platform/web/camera';
 import { ANIM_PROFILES, type AnimSettings } from '../core/animation/settings';
 import { loadAnimSettings, loadPresets, saveAnimSettings, savePresets } from '../storage/animationStore';
 import { ANIM_CHANNELS, CHANNEL_LABELS, type Clip, type Wave } from '../core/animation/types';
@@ -130,8 +132,8 @@ export const animationView: View = async (ctx) => {
   ws.canvasHost.append(stage.wrap, procVideo);
 
   // ---------- runtime: animasi + physics (+ tracking opsional) ----------
-  const camera = new CameraManager();
-  const track = new TrackingEngine(camera, pipeline, procVideo, appDetectors);
+  const camera = new CameraManager(new WebCameraSource());
+  const track = new TrackingEngine(camera, pipeline, procVideo, appDetectors, browserEngineEnv());
   track.externalSettle = true;
   const anim = new AnimationEngine();
   anim.setCustom(customClips);

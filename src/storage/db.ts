@@ -1,26 +1,11 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { Assembly, Part } from '../core/model';
 import { assertValidRig, pruneBindings, type Rig } from '../core/rig';
+import { MAX_NAME_LENGTH, MAX_PARTS_PER_ASSET, pruneAssembly, type Project, type SpriteAsset } from '../core/project';
+import type { MetaStore } from '../platform/ports';
 
-export interface Project {
-  id: string;
-  name: string;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface SpriteAsset {
-  id: string;
-  projectId: string;
-  name: string;
-  mime: string;
-  size: number;
-  width: number;
-  height: number;
-  createdAt: number;
-  /** Byte PNG asli; tidak pernah dimodifikasi (sumber asli dipertahankan). */
-  data: ArrayBuffer;
-}
+// Tipe dan aturan proyek ada di core/project.ts; diekspor ulang agar impor lama tetap berlaku.
+export * from '../core/project';
 
 interface MetaRecord {
   key: string;
@@ -48,8 +33,6 @@ interface StudioSchema extends DBSchema {
 
 export const DB_NAME = 'vtuber-studio';
 export const DB_VERSION = 3;
-export const MAX_NAME_LENGTH = 80;
-export const MAX_PARTS_PER_ASSET = 2000;
 
 function cleanName(raw: string, label: string): string {
   const name = raw.trim().replace(/\s+/g, ' ');
@@ -57,23 +40,7 @@ function cleanName(raw: string, label: string): string {
   return name.slice(0, MAX_NAME_LENGTH);
 }
 
-/**
- * Membuang layer yang merujuk bagian yang sudah tidak ada.
- * Mengembalikan assembly baru bila ada perubahan, atau null bila tidak ada yang berubah.
- */
-export function pruneAssembly(asm: Assembly, validPartIds: Set<string>): Assembly | null {
-  const layers = asm.layers.filter((l) => validPartIds.has(l.partId));
-  if (layers.length === asm.layers.length) return null;
-  const usedGroups = new Set(layers.map((l) => l.groupId).filter((g): g is string => !!g));
-  return {
-    ...asm,
-    layers,
-    groups: asm.groups.filter((g) => usedGroups.has(g.id)),
-    updatedAt: Date.now(),
-  };
-}
-
-export class Store {
+export class Store implements MetaStore {
   private constructor(private readonly db: IDBPDatabase<StudioSchema>) {}
 
   static async open(name: string = DB_NAME): Promise<Store> {

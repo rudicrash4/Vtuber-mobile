@@ -35,7 +35,8 @@ import { newLayerFromPart, type Layer, type LayerGroup, type Part } from '../cor
 import { suggestPlacement } from '../core/placement';
 import { alphaAt, loadSheet, partThumbnail, releaseSheets } from '../sheet';
 import { ibtn, lazyThumb, listToolbar, panelTitle, replaceKeepScroll, setPressed } from '../ui';
-import { Viewport, attachGestures } from '../core/viewport';
+import { Viewport } from '../core/viewport';
+import { attachGestures } from '../gestures';
 import { createWorkspace } from '../workspace';
 
 interface State {

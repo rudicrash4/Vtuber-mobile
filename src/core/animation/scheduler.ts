@@ -17,19 +17,6 @@ export interface SchedEnv {
   onVisibility(cb: () => void): () => void;
 }
 
-export function browserSchedEnv(): SchedEnv {
-  return {
-    now: () => performance.now(),
-    raf: (cb) => requestAnimationFrame(cb),
-    caf: (id) => cancelAnimationFrame(id),
-    hidden: () => document.hidden || document.visibilityState === 'hidden',
-    onVisibility: (cb) => {
-      document.addEventListener('visibilitychange', cb);
-      return () => document.removeEventListener('visibilitychange', cb);
-    },
-  };
-}
-
 export interface SchedMetrics {
   /** frame yang benar-benar dijalankan per detik (render) */
   renderFps: number;

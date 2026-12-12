@@ -21,7 +21,9 @@ import { describeTimings } from '../core/tracking/timings';
 import { resolveMouthMap, type LayerInfo } from '../core/tracking/mapper';
 import { AnimationEngine } from '../core/animation/engine';
 import { AvatarRuntime } from '../core/animation/runtime';
-import { FrameScheduler, browserSchedEnv } from '../core/animation/scheduler';
+import { FrameScheduler } from '../core/animation/scheduler';
+import { browserSchedEnv, browserEngineEnv } from '../platform/web/env';
+import { WebCameraSource } from '../platform/web/camera';
 import { ANIM_PROFILES } from '../core/animation/settings';
 import { loadAnimSettings, loadPresets } from '../storage/animationStore';
 import { TrackingPipeline, type PipelineState } from '../core/tracking/pipeline';
@@ -109,8 +111,8 @@ export const trackingView: View = async (ctx) => {
 
   // video pemrosesan: dirender (opacity 0) agar dekode/callback frame tetap berjalan di semua browser
   const procVideo = h('video', { class: 'trk-proc', playsinline: true, muted: true, 'aria-hidden': 'true', tabindex: '-1' });
-  const camera = new CameraManager();
-  const engine = new TrackingEngine(camera, pipeline, procVideo, appDetectors);
+  const camera = new CameraManager(new WebCameraSource());
+  const engine = new TrackingEngine(camera, pipeline, procVideo, appDetectors, browserEngineEnv());
   engine.externalSettle = true; // scheduler avatar (Fase 5) yang mengembalikan pipeline ke netral
 
   // ---------- simpan otomatis (pengaturan) ----------
@@ -346,7 +348,7 @@ export const trackingView: View = async (ctx) => {
   camera.onChange(() => refreshStatus());
 
   function syncPreviewStream() {
-    const s = camera.stream;
+    const s = camera.stream as unknown as MediaStream | null; // implementasi web: StreamLike adalah MediaStream
     for (const v of [previewVideo, calVideo]) {
       if (v.srcObject !== s) {
         v.srcObject = s;
