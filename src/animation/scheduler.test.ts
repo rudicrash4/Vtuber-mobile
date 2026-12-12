@@ -86,4 +86,11 @@ describe('FrameScheduler', () => {
     expect(s.metrics().renderFps).toBeGreaterThanOrEqual(58); expect(s.metrics().renderFps).toBeLessThanOrEqual(62);
     s.dispose();
   });
+  it('running tetap true bila metrics dibaca dari dalam tick (panel performa)', () => {
+    const env = new FakeSchedEnv(); let seen: boolean | null = null; let sRef: FrameScheduler | null = null;
+    const s = new FrameScheduler(env, () => { seen = sRef!.metrics().running; return true; }, 60); sRef = s;
+    s.wake(); env.frame(16); env.frame(16);
+    expect(seen).toBe(true);
+    s.dispose();
+  });
 });

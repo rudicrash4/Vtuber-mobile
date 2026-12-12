@@ -43,6 +43,8 @@ export class FrameScheduler {
   private lastT: number | null = null;
   private lastRun = -Infinity;
   private disposed = false;
+  /** true selama tick berjalan (callback onFrame boleh membaca metrics dari dalam tick) */
+  private inFrame = false;
   private fpsStart = 0;
   private fpsCount = 0;
   private m: SchedMetrics = { renderFps: 0, frameMs: 0, running: false };
@@ -71,7 +73,7 @@ export class FrameScheduler {
   }
 
   get running(): boolean {
-    return this.id !== null;
+    return this.id !== null || this.inFrame;
   }
 
   metrics(): SchedMetrics {
@@ -115,6 +117,7 @@ export class FrameScheduler {
     this.lastRun = t;
     const t0 = this.env.now();
     let keep = false;
+    this.inFrame = true;
     try {
       keep = this.tick(dt, t);
     } catch (e) {
@@ -122,6 +125,7 @@ export class FrameScheduler {
       console.error('Scheduler animasi berhenti karena galat:', e);
       keep = false;
     }
+    this.inFrame = false;
     this.ticks++;
     const cost = this.env.now() - t0;
     this.m.frameMs = this.m.frameMs === 0 ? cost : this.m.frameMs + (cost - this.m.frameMs) * 0.1;

@@ -192,3 +192,5 @@ Setiap fase harus punya acceptance criteria, tes, dan catatan hasil sebelum fase
 - Utamakan hasil yang benar-benar dapat diuji di HP Android.
 
 **Instruksi awal saat prompt ini diberikan:** audit repository dan dokumen, laporkan kondisi aktual, susun backlog/acceptance criteria fase pertama, dan rencanakan workflow GitHub Actions + GitHub Pages. Periksa apakah GitHub Pages dapat diaktifkan untuk repository tanpa mengubah visibilitas atau billing. Laporkan prasyarat dan hambatan. Tunggu persetujuan pengguna sebelum implementasi besar atau perubahan pengaturan repository. Jangan langsung mengerjakan semua fase sekaligus.
+
+**Catatan Fase 5 (0.5.0):** Animation Engine dan Physics bersifat prosedural, terpisah dari Tracking Engine, dengan satu scheduler. Hasil uji pengguna Fase 4 (tracking ~11 FPS, model mulus) menjadi syarat desain; jangan mengorbankan kemulusan demi FPS kamera dan jangan memalsukan angka FPS. Lihat `docs/FASE-5.md` dan `docs/ANIMATION.md`.
