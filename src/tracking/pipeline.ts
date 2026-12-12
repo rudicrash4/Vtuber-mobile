@@ -29,7 +29,9 @@ const BODY_KEYS: (keyof Normalized)[] = ['bodyX', 'bodyY', 'shoulderRoll', 'lean
 /** Waktu (ms) tanpa deteksi sebelum dianggap hilang. */
 export const LOST_AFTER_MS = 300;
 /** Tanpa frame baru selama ini (kamera macet/tab tersembunyi) dianggap hilang. */
-export const STALL_MS = 800;
+export /** selisih terhadap netral di bawah ini tidak terlihat → langsung dianggap netral */
+const SNAP = 0.01;
+const STALL_MS = 800;
 
 function speedFor(key: keyof Normalized): number {
   if (key === 'eyeOpenL' || key === 'eyeOpenR') return 3; // kedipan harus cepat
@@ -201,7 +203,7 @@ export class TrackingPipeline {
     for (const key of keys) {
       const target = NEUTRAL[key];
       const next = this.n[key] + (target - this.n[key]) * k;
-      this.n[key] = Math.abs(next - target) < 1e-3 ? target : next;
+      this.n[key] = Math.abs(next - target) < SNAP ? target : next;
       this.filters.get(key)?.set(this.n[key], tMs / 1000); // filter melanjutkan dari nilai saat ini
     }
   }
@@ -236,7 +238,7 @@ export class TrackingPipeline {
 
   /** True bila semua kanal sudah kembali ke netral (aman membuang pose runtime). */
   isSettled(): boolean {
-    return (Object.keys(NEUTRAL) as (keyof Normalized)[]).every((k) => Math.abs(this.n[k] - NEUTRAL[k]) < 1e-3);
+    return (Object.keys(NEUTRAL) as (keyof Normalized)[]).every((k) => Math.abs(this.n[k] - NEUTRAL[k]) < SNAP);
   }
 
   /** Mengembalikan semua kanal ke netral segera (mis. tombol Reset). */

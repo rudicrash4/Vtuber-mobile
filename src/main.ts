@@ -9,6 +9,7 @@ import { homeView } from './views/home';
 import { libraryView } from './views/library';
 import { assemblyView } from './views/assembly';
 import { bonesView } from './views/bones';
+import { trackingView } from './views/tracking';
 import { partsView } from './views/parts';
 import { projectsView } from './views/projects';
 import { settingsView } from './views/settings';
@@ -22,6 +23,7 @@ const routes: Route[] = [
   { path: '/pustaka', label: 'Pustaka', icon: 'image', view: libraryView },
   { path: '/rakit', label: 'Rakit', icon: 'layers', view: assemblyView },
   { path: '/tulang', label: 'Tulang', icon: 'bone', view: bonesView },
+  { path: '/lacak', label: 'Lacak', icon: 'camera', view: trackingView },
   { path: '/pengaturan', label: 'Pengaturan', icon: 'settings', view: settingsView },
   // Halaman yang dibuka dari Pustaka (tidak tampil di navigasi bawah).
   { path: '/slicer', label: 'Slicer', icon: 'scissors', view: slicerView, nav: false, parent: '/pustaka' },

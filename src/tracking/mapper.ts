@@ -237,8 +237,9 @@ export function mapTracking(input: MapInput): RuntimePose {
       const open = clamp(n.mouthOpen * gMouth, 0, 1);
       for (const m of mouths) {
         const o = ov(m.id);
-        o.sy *= 0.55 + 0.95 * open;
-        o.sx *= 0.9 + 0.7 * (n.mouthWidth - 0.5);
+        // sprite apa adanya = posisi netral (skala 1); membuka mulut memperbesar sprite
+        o.sy *= 1 + 0.9 * open;
+        o.sx *= 1 + 0.5 * (n.mouthWidth - 0.5);
       }
     }
   }

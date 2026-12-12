@@ -28,8 +28,8 @@ export interface EngineStats {
 export interface EngineEnv {
   now(): number;
   /** menjadwalkan callback frame berikutnya; mengembalikan id */
-  schedule(cb: (t: number) => void, video: HTMLVideoElement): number;
-  cancel(id: number, video: HTMLVideoElement): void;
+  schedule(cb: (t: number) => void, video: HTMLVideoElement | null): number;
+  cancel(id: number, video: HTMLVideoElement | null): void;
   isHidden(): boolean;
   onVisibility(cb: () => void): () => void;
 }
@@ -38,13 +38,14 @@ export function browserEnv(): EngineEnv {
   return {
     now: () => performance.now(),
     schedule(cb, video) {
-      const v = video as HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now: number) => void) => number };
-      if (typeof v.requestVideoFrameCallback === 'function') return v.requestVideoFrameCallback(() => cb(performance.now()));
+      // video === null: tanpa kamera (mis. fase kembali ke netral) → requestVideoFrameCallback tidak akan terpanggil
+      const v = video as (HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now: number) => void) => number }) | null;
+      if (v && typeof v.requestVideoFrameCallback === 'function') return v.requestVideoFrameCallback(() => cb(performance.now()));
       return requestAnimationFrame((t) => cb(t));
     },
     cancel(id, video) {
-      const v = video as HTMLVideoElement & { cancelVideoFrameCallback?: (id: number) => void };
-      if (typeof v.requestVideoFrameCallback === 'function') v.cancelVideoFrameCallback?.(id);
+      const v = video as (HTMLVideoElement & { cancelVideoFrameCallback?: (id: number) => void; requestVideoFrameCallback?: unknown }) | null;
+      if (v && typeof v.requestVideoFrameCallback === 'function') v.cancelVideoFrameCallback?.(id);
       else cancelAnimationFrame(id);
     },
     isHidden: () => document.visibilityState === 'hidden',
@@ -68,6 +69,7 @@ export class TrackingEngine {
 
   private detector: Detector | null = null;
   private loopId: number | null = null;
+  private loopVideo: HTMLVideoElement | null = null;
   private running = false; // loop deteksi aktif
   private settling = false; // loop hanya memajukan pipeline ke netral
   private cycle = 0;
@@ -245,17 +247,18 @@ export class TrackingEngine {
 
   private stopLoop(): void {
     if (this.loopId !== null) {
-      this.env.cancel(this.loopId, this.video);
+      this.env.cancel(this.loopId, this.loopVideo);
       this.loopId = null;
     }
   }
 
   private scheduleNext(): void {
     if (this.loopId !== null || this.disposed) return;
+    this.loopVideo = this.running ? this.video : null;
     this.loopId = this.env.schedule((t) => {
       this.loopId = null;
       this.step(t);
-    }, this.video);
+    }, this.loopVideo);
   }
 
   private step(t: number): void {
