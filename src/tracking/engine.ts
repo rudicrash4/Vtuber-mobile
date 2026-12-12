@@ -72,6 +72,8 @@ export class TrackingEngine {
   private loopVideo: HTMLVideoElement | null = null;
   private running = false; // loop deteksi aktif
   private settling = false; // loop hanya memajukan pipeline ke netral
+  /** true bila scheduler luar (Fase 5) yang memajukan pipeline ke netral; engine tidak membuat loop sendiri */
+  externalSettle = false;
   private cycle = 0;
   private lastProcess = -Infinity;
   private fpsWindowStart = 0;
@@ -237,7 +239,7 @@ export class TrackingEngine {
   }
 
   private beginSettle(): void {
-    if (this.disposed || this.pipeline.isSettled()) {
+    if (this.disposed || this.externalSettle || this.pipeline.isSettled()) {
       this.settling = false;
       return;
     }
