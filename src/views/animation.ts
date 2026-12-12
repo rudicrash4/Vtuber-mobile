@@ -21,7 +21,7 @@ import { loadAnimSettings, loadPresets, saveAnimSettings, savePresets } from '..
 import { ANIM_CHANNELS, CHANNEL_LABELS, type Clip, type Wave } from '../animation/types';
 import { CameraManager } from '../tracking/camera';
 import { TrackingEngine } from '../tracking/engine';
-import { mediapipeLoader } from '../tracking/mediapipe';
+import { appDetectors } from '../tracking/detectors';
 import type { LayerInfo } from '../tracking/mapper';
 import { TrackingPipeline } from '../tracking/pipeline';
 import { loadCalibration, loadSettings } from '../tracking/storage';
@@ -131,7 +131,7 @@ export const animationView: View = async (ctx) => {
 
   // ---------- runtime: animasi + physics (+ tracking opsional) ----------
   const camera = new CameraManager();
-  const track = new TrackingEngine(camera, pipeline, procVideo, mediapipeLoader);
+  const track = new TrackingEngine(camera, pipeline, procVideo, appDetectors);
   track.externalSettle = true;
   const anim = new AnimationEngine();
   anim.setCustom(customClips);

@@ -60,6 +60,8 @@ export function mapCameraError(e: unknown): CameraError {
 
 type Listener = () => void;
 
+const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
 export class CameraManager {
   status: CameraStatus = 'mati';
   permission: PermissionStatus = 'unknown';
@@ -69,7 +71,12 @@ export class CameraManager {
   stream: MediaStream | null = null;
   private listeners = new Set<Listener>();
   private env: CameraEnv;
-  private starting = false;
+  /** generasi permintaan: stop()/start() baru membatalkan permintaan yang masih menunggu */
+  private gen = 0;
+  /** lama (ms) pemanggilan getUserMedia terakhir; mencakup waktu pengguna menjawab dialog izin bila izin belum diberikan */
+  lastOpenMs = 0;
+  /** lama (ms) permissions.query terakhir */
+  lastPermissionQueryMs = 0;
 
   constructor(env?: CameraEnv) {
     this.env = env ?? defaultEnv();
@@ -96,12 +103,14 @@ export class CameraManager {
     if (!this.supported) {
       this.permission = 'unsupported';
     } else if (this.env.permissions) {
+      const t0 = now();
       try {
         const s = await this.env.permissions.query({ name: 'camera' as PermissionName });
         this.permission = s.state === 'granted' || s.state === 'denied' || s.state === 'prompt' ? s.state : 'unknown';
       } catch {
         this.permission = 'unknown'; // beberapa browser tidak mendukung query kamera
       }
+      this.lastPermissionQueryMs = Math.round(now() - t0);
     }
     this.emit();
     return this.permission;
@@ -123,34 +132,39 @@ export class CameraManager {
    * bila `deviceId` tidak diberikan.
    */
   async start(req: CameraRequest): Promise<MediaStream> {
-    if (this.starting) throw new CameraError('busy', 'permintaan sebelumnya masih berjalan');
     if (!this.supported) {
       this.fail(new CameraError(this.env.isSecureContext ? 'unsupported' : 'insecure'));
       throw this.error!;
     }
-    this.stop(); // memastikan tidak ada stream lama yang tertinggal
-    this.starting = true;
+    this.stop(); // memastikan tidak ada stream lama; juga membatalkan permintaan lama yang masih menunggu
+    const gen = ++this.gen;
     this.status = 'meminta';
     this.error = null;
     this.emit();
+    const t0 = now();
     try {
       const stream = await this.open(req);
+      this.lastOpenMs = Math.round(now() - t0);
+      if (gen !== this.gen) {
+        // dibatalkan (stop/start baru) saat menunggu: stream yang terlambat tidak boleh tertinggal menyala
+        for (const t of stream.getTracks()) t.stop();
+        throw new CameraError('ended', 'permintaan dibatalkan');
+      }
       this.stream = stream;
       this.status = 'aktif';
       this.permission = 'granted';
       const track = stream.getVideoTracks()[0];
       this.deviceId = track?.getSettings?.().deviceId ?? req.deviceId ?? null;
       track?.addEventListener('ended', this.onEnded);
-      await this.listDevices(); // label perangkat baru tersedia setelah izin
+      void this.listDevices(); // di latar belakang: pratinjau tidak menunggu enumerasi perangkat
       this.emit();
       return stream;
     } catch (e) {
       const err = mapCameraError(e);
+      if (gen !== this.gen) throw err; // dibatalkan: jangan ubah status (stop() sudah menanganinya)
       if (err.code === 'denied') this.permission = 'denied';
       this.fail(err);
       throw err;
-    } finally {
-      this.starting = false;
     }
   }
 
@@ -199,6 +213,7 @@ export class CameraManager {
 
   /** Menghentikan semua track (lampu kamera padam). Aman dipanggil berulang. */
   stop(): void {
+    this.gen++;
     this.releaseStream();
     if (this.status === 'aktif' || this.status === 'meminta') this.status = 'mati';
     this.emit();

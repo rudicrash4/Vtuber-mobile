@@ -106,7 +106,14 @@ class MediapipeDetector implements Detector {
   }
 }
 
-export const mediapipeLoader: DetectorLoader = async ({ pose, onProgress }) => {
+export const mediapipeLoader: DetectorLoader = async ({ pose, onProgress, onTiming }) => {
+  const clock = () => performance.now();
+  let t = clock();
+  const lap = (phase: 'manifest' | 'library' | 'download' | 'init') => {
+    const n = clock();
+    onTiming?.(phase, Math.round(n - t));
+    t = n;
+  };
   if (typeof WebAssembly === 'undefined') throw new ModelLoadError('unsupported');
   const base = import.meta.env.BASE_URL;
 
@@ -115,19 +122,31 @@ export const mediapipeLoader: DetectorLoader = async ({ pose, onProgress }) => {
   const faceEntry = manifest.files.find((f) => f.id === 'face');
   const poseEntry = manifest.files.find((f) => f.id === 'pose');
   if (!faceEntry || !poseEntry) throw new ModelLoadError('assets-missing', 'model tidak tercantum di manifest');
+  lap('manifest');
 
-  onProgress?.('Memuat pustaka tracking...');
-  let mp: MpModule;
-  try {
-    mp = (await import('@mediapipe/tasks-vision')) as unknown as MpModule;
-  } catch (e) {
-    throw new ModelLoadError('lib', (e as Error)?.message);
-  }
-
+  // Pustaka JS dan model wajah diunduh BERSAMAAN (keduanya independen); waktu masing-masing diukur terpisah.
   const fetchModel = (entry: typeof faceEntry, label: string) => () =>
     fetchBytes(assetUrl(base, entry.path), (l, t) => onProgress?.(`Mengunduh ${label}...`, t > 0 ? Math.min(l / t, 1) : undefined), entry.bytes);
 
-  const faceBuf = await fetchModel(faceEntry, 'model wajah')();
+  onProgress?.('Memuat pustaka dan model wajah...');
+  const timed = async <T>(phase: 'library' | 'download', work: () => Promise<T>): Promise<T> => {
+    const s0 = clock();
+    const r = await work();
+    onTiming?.(phase, Math.round(clock() - s0));
+    return r;
+  };
+  const libP = timed('library', async () => {
+    try {
+      return (await import('@mediapipe/tasks-vision')) as unknown as MpModule;
+    } catch (e) {
+      throw new ModelLoadError('lib', (e as Error)?.message);
+    }
+  });
+  const faceP = timed('download', fetchModel(faceEntry, 'model wajah'));
+  faceP.catch(() => undefined); // galat dilaporkan lewat Promise.all di bawah
+  libP.catch(() => undefined);
+  const [mp, faceBuf] = await Promise.all([libP, faceP]);
+  t = clock();
 
   onProgress?.('Menyiapkan mesin tracking...');
   let fileset: unknown;
@@ -161,6 +180,7 @@ export const mediapipeLoader: DetectorLoader = async ({ pose, onProgress }) => {
     }
   }
 
+  lap('init');
   const det = new MediapipeDetector(mp, fileset, face, delegate, fetchModel(poseEntry, 'model badan'));
   if (pose) {
     try {

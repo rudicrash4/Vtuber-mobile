@@ -38,9 +38,13 @@ export interface Detector {
   close(): void;
 }
 
+/** Tahap pemuatan yang diukur (ms): manifest, pustaka JS, unduh/baca model, inisialisasi detektor. */
+export type LoadPhase = 'manifest' | 'library' | 'download' | 'init';
+
 export interface LoaderOptions {
   pose: boolean;
   onProgress?: (text: string, fraction?: number) => void;
+  onTiming?: (phase: LoadPhase, ms: number) => void;
 }
 
 export type DetectorLoader = (opts: LoaderOptions) => Promise<Detector>;

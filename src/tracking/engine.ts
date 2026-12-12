@@ -5,11 +5,13 @@
 // - `dispose()` melepas kamera, model, dan listener (dipanggil saat berpindah halaman).
 
 import { CameraError, type CameraManager } from './camera';
-import { ModelLoadError, type Detector, type DetectorLoader } from './detector';
+import { ModelLoadError, type Detector, type LoadPhase } from './detector';
+import type { DetectorLease, DetectorProvider } from './detectorManager';
 import type { TrackingPipeline, PipelineState } from './pipeline';
 import { PROFILES } from './settings';
 
-export type EngineState = 'berhenti' | 'memuat-model' | 'meminta-kamera' | 'berjalan' | 'galat';
+/** 'memulai' = kamera dan model disiapkan paralel; pratinjau tampil begitu kamera siap, tracking mulai setelah keduanya siap */
+export type EngineState = 'berhenti' | 'memulai' | 'berjalan' | 'galat';
 
 export interface EngineError {
   kind: 'model' | 'camera' | 'runtime';
@@ -23,6 +25,30 @@ export interface EngineStats {
   /** rata-rata waktu inferensi per siklus (ms) */
   inferMs: number;
   delegate: string | null;
+}
+
+/** Waktu startup (ms sejak tombol mulai ditekan, kecuali dinyatakan lain). Hanya diisi bila tahap itu benar-benar terjadi. */
+export interface StartupTimings {
+  /** lama permissions.query (ms), bukan dialog izin */
+  permissionQueryMs?: number;
+  /** lama getUserMedia; bila izin belum diberikan, mencakup waktu pengguna menjawab dialog izin */
+  getUserMediaMs?: number;
+  /** izin berstatus 'prompt' saat mulai (jadi getUserMediaMs memuat dialog) */
+  permissionPrompted?: boolean;
+  /** pratinjau mulai diputar (stream terpasang) */
+  previewMs?: number;
+  /** frame video pertama tersedia */
+  firstFrameMs?: number;
+  /** durasi tahap pemuatan model (ms; tahap berjalan berbarengan sehingga tidak dijumlah) */
+  load: Partial<Record<LoadPhase, number>>;
+  /** detektor sudah hangat dari sesi sebelumnya (tidak dimuat ulang) */
+  detectorCached?: boolean;
+  /** detektor siap */
+  detectorReadyMs?: number;
+  /** hasil tracking pertama dihasilkan */
+  firstResultMs?: number;
+  /** durasi memuat model pose (malas, setelah tracking wajah berjalan) */
+  poseLoadMs?: number;
 }
 
 export interface EngineEnv {
@@ -63,11 +89,22 @@ export class TrackingEngine {
   error: EngineError | null = null;
   progressText = '';
   progress: number | undefined;
+  /** kamera sudah memberi stream (pratinjau dapat tampil) */
+  cameraReady = false;
+  /** detektor wajah siap */
+  modelReady = false;
+  /** model pose sedang dimuat (tracking wajah tetap berjalan) */
+  poseLoading = false;
+  timings: StartupTimings = { load: {} };
   stats: EngineStats = { fps: 0, inferMs: 0, delegate: null };
   /** pesan informatif (mis. dijeda karena tab tidak aktif) */
   notice = '';
 
   private detector: Detector | null = null;
+  private lease: DetectorLease | null = null;
+  private t0 = 0;
+  private awaitingFirst = false;
+  private poseTried = false;
   private loopId: number | null = null;
   private loopVideo: HTMLVideoElement | null = null;
   private running = false; // loop deteksi aktif
@@ -91,11 +128,11 @@ export class TrackingEngine {
     private readonly camera: CameraManager,
     private readonly pipeline: TrackingPipeline,
     private readonly video: HTMLVideoElement,
-    private readonly loadDetector: DetectorLoader,
+    private readonly detectors: DetectorProvider,
     private readonly env: EngineEnv = browserEnv(),
   ) {
     this.offVis = env.onVisibility(() => {
-      if (env.isHidden() && (this.state === 'berjalan' || this.state === 'memuat-model' || this.state === 'meminta-kamera')) {
+      if (env.isHidden() && (this.state === 'berjalan' || this.state === 'memulai')) {
         this.stop();
         this.notice = 'Tracking dihentikan dan kamera dimatikan karena halaman tidak aktif. Tekan Mulai untuk melanjutkan.';
         this.emitState();
@@ -121,7 +158,7 @@ export class TrackingEngine {
   }
 
   get busy(): boolean {
-    return this.state === 'memuat-model' || this.state === 'meminta-kamera' || this.state === 'berjalan';
+    return this.state === 'memulai' || this.state === 'berjalan';
   }
   get current(): PipelineState | null {
     return this.lastState;
@@ -130,15 +167,38 @@ export class TrackingEngine {
   private fail(err: EngineError): void {
     this.error = err;
     this.state = 'galat';
+    this.startToken++; // membatalkan tahap start lain yang masih menunggu
+    this.running = false;
     this.camera.stop();
+    this.clearVideo();
+    this.releaseDetector();
     this.stopLoop();
     this.pipeline.setActive(false);
     this.beginSettle();
     this.emitState();
   }
 
-  async start(): Promise<void> {
-    if (this.disposed || this.busy) return;
+  private clearVideo(): void {
+    try {
+      this.video.pause();
+      this.video.srcObject = null;
+    } catch {
+      /* elemen sudah dilepas */
+    }
+  }
+  private releaseDetector(): void {
+    this.lease?.release();
+    this.lease = null;
+    this.detector = null;
+  }
+
+  /**
+   * Kamera dan model dimulai BERSAMAAN. Pratinjau tampil begitu stream tersedia (tanpa menunggu model);
+   * tracking baru mulai setelah kamera dan detektor wajah siap. Model badan dimuat malas setelahnya.
+   * Promise selesai saat tracking berjalan, gagal, atau permintaan dibatalkan.
+   */
+  start(): Promise<void> {
+    if (this.disposed || this.busy) return Promise.resolve();
     const token = ++this.startToken;
     const S = this.pipeline.settings;
     const profile = PROFILES[S.profile];
@@ -146,80 +206,166 @@ export class TrackingEngine {
     this.notice = '';
     this.failures = 0;
     this.settling = false;
-    this.state = 'memuat-model';
-    this.progressText = 'Menyiapkan tracking...';
+    this.state = 'memulai';
+    this.cameraReady = false;
+    this.modelReady = false;
+    this.poseLoading = false;
+    this.poseTried = false;
+    this.awaitingFirst = false;
+    this.timings = { load: {}, permissionPrompted: this.camera.permission === 'prompt' };
+    if (this.camera.lastPermissionQueryMs) this.timings.permissionQueryMs = this.camera.lastPermissionQueryMs;
+    this.progressText = 'Meminta kamera dan menyiapkan model...';
     this.progress = undefined;
+    this.t0 = this.env.now();
     this.emitState();
+    const since = () => Math.round(this.env.now() - this.t0);
+    const stale = () => token !== this.startToken || this.disposed;
 
-    // 1) model dulu: bila gagal, kamera tidak pernah dinyalakan
-    try {
-      if (!this.detector) {
-        this.detector = await this.loadDetector({
-          pose: S.body,
+    return new Promise<void>((resolve) => {
+      let cameraOk = false;
+      let lease: DetectorLease | null = null;
+      let finished = false;
+      const done = () => {
+        if (!finished) {
+          finished = true;
+          resolve();
+        }
+      };
+      const begin = () => {
+        if (finished || stale() || !cameraOk || !lease) return;
+        this.lease = lease;
+        this.detector = lease.detector;
+        this.stats.delegate = lease.detector.delegate ?? null;
+        this.pipeline.setActive(true);
+        this.cycle = 0;
+        this.lastProcess = -Infinity;
+        this.fpsWindowStart = this.env.now();
+        this.fpsCount = 0;
+        this.inferAcc = 0;
+        this.state = 'berjalan';
+        this.progressText = '';
+        this.progress = undefined;
+        this.running = true;
+        this.settling = false;
+        this.awaitingFirst = true;
+        this.emitState();
+        this.scheduleNext();
+        done();
+      };
+
+      // ---- kamera: mulai secepat mungkin ----
+      this.camera
+        .start({ deviceId: S.deviceId, width: profile.width, height: profile.height, frameRate: profile.targetFps })
+        .then(async (stream) => {
+          if (stale()) {
+            this.camera.stop();
+            return;
+          }
+          this.timings.getUserMediaMs = this.camera.lastOpenMs;
+          this.video.muted = true;
+          this.video.playsInline = true;
+          this.video.srcObject = stream;
+          try {
+            await this.video.play();
+          } catch (e) {
+            if (stale()) return;
+            this.fail({ kind: 'camera', code: 'busy', message: `Pratinjau kamera tidak dapat diputar (${(e as Error)?.message ?? 'tidak diketahui'}).` });
+            done();
+            return;
+          }
+          if (stale()) return;
+          this.timings.previewMs = since();
+          this.cameraReady = true;
+          cameraOk = true;
+          this.emitState();
+          this.watchFirstFrame(token, since);
+          begin();
+        })
+        .catch((e) => {
+          if (stale()) {
+            done();
+            return;
+          }
+          const err = e instanceof CameraError ? e : new CameraError('unknown', (e as Error)?.message);
+          this.fail({ kind: 'camera', code: err.code, message: err.message });
+          done();
+        });
+
+      // ---- model: paralel dengan kamera ----
+      this.detectors
+        .acquire({
           onProgress: (text, frac) => {
-            if (token !== this.startToken) return;
+            if (stale()) return;
             this.progressText = text;
             this.progress = frac;
             this.emitState();
           },
+          onTiming: (phase, ms) => {
+            if (!stale()) this.timings.load[phase] = ms;
+          },
+        })
+        .then((l) => {
+          if (stale()) {
+            l.release();
+            done();
+            return;
+          }
+          lease = l;
+          this.modelReady = true;
+          this.timings.detectorCached = l.cached;
+          this.timings.detectorReadyMs = since();
+          this.emitState();
+          begin();
+        })
+        .catch((e) => {
+          if (stale()) {
+            done();
+            return;
+          }
+          const err = e instanceof ModelLoadError ? e : new ModelLoadError('init', (e as Error)?.message);
+          // kamera mungkin sudah menyala: fail() menghentikan stream agar tidak berjalan diam-diam
+          this.fail({ kind: 'model', code: err.code, message: err.message });
+          done();
         });
-      } else if (S.body && !this.detector.hasPose) {
-        this.progressText = 'Memuat model badan...';
+    });
+  }
+
+  /** Mengukur frame video pertama (bila API tersedia); selain itu memakai saat pratinjau mulai diputar. */
+  private watchFirstFrame(token: number, since: () => number): void {
+    const v = this.video as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number };
+    if (typeof v.requestVideoFrameCallback === 'function') {
+      v.requestVideoFrameCallback(() => {
+        if (token === this.startToken && this.timings.firstFrameMs === undefined) this.timings.firstFrameMs = since();
+      });
+    } else this.timings.firstFrameMs = this.timings.previewMs;
+  }
+
+  /** Memuat model pose secara malas setelah tracking wajah berjalan; kegagalan tidak menghentikan tracking wajah. */
+  private maybeLoadPose(): void {
+    const S = this.pipeline.settings;
+    const lease = this.lease;
+    if (!lease || !S.body || lease.detector.hasPose || this.poseLoading || this.poseTried) return;
+    this.poseTried = true;
+    this.poseLoading = true;
+    this.notice = 'Memuat model badan; tracking wajah sudah berjalan.';
+    this.emitState();
+    const token = this.startToken;
+    const t = this.env.now();
+    this.detectors.ensurePose(lease).then(
+      () => {
+        this.poseLoading = false;
+        if (token !== this.startToken) return;
+        this.timings.poseLoadMs = Math.round(this.env.now() - t);
+        this.notice = '';
         this.emitState();
-        await this.detector.ensurePose();
-      }
-    } catch (e) {
-      if (token !== this.startToken || this.disposed) return;
-      const err = e instanceof ModelLoadError ? e : new ModelLoadError('init', (e as Error)?.message);
-      this.fail({ kind: 'model', code: err.code, message: err.message });
-      return;
-    }
-    if (token !== this.startToken || this.disposed) return;
-    this.stats.delegate = this.detector?.delegate ?? null;
-
-    // 2) kamera (memunculkan dialog izin hanya sekarang)
-    this.state = 'meminta-kamera';
-    this.progressText = 'Meminta izin kamera...';
-    this.emitState();
-    let stream: MediaStream;
-    try {
-      stream = await this.camera.start({ deviceId: S.deviceId, width: profile.width, height: profile.height, frameRate: profile.targetFps });
-    } catch (e) {
-      if (token !== this.startToken || this.disposed) {
-        this.camera.stop();
-        return;
-      }
-      const err = e instanceof CameraError ? e : new CameraError('unknown', (e as Error)?.message);
-      this.fail({ kind: 'camera', code: err.code, message: err.message });
-      return;
-    }
-    if (token !== this.startToken || this.disposed) {
-      this.camera.stop();
-      return;
-    }
-    this.video.muted = true;
-    this.video.playsInline = true;
-    this.video.srcObject = stream;
-    try {
-      await this.video.play();
-    } catch (e) {
-      this.fail({ kind: 'camera', code: 'busy', message: `Pratinjau kamera tidak dapat diputar (${(e as Error)?.message ?? 'tidak diketahui'}).` });
-      return;
-    }
-    if (token !== this.startToken || this.disposed) return;
-
-    this.pipeline.setActive(true);
-    this.cycle = 0;
-    this.lastProcess = -Infinity;
-    this.fpsWindowStart = this.env.now();
-    this.fpsCount = 0;
-    this.inferAcc = 0;
-    this.state = 'berjalan';
-    this.progressText = '';
-    this.running = true;
-    this.settling = false;
-    this.emitState();
-    this.scheduleNext();
+      },
+      (e) => {
+        this.poseLoading = false;
+        if (token !== this.startToken) return;
+        this.notice = `Model badan gagal dimuat (${(e as Error)?.message ?? 'tidak diketahui'}). Tracking wajah tetap berjalan.`;
+        this.emitState();
+      },
+    );
   }
 
   /** Menghentikan tracking dan mematikan kamera. Avatar kembali ke netral perlahan. */
@@ -229,8 +375,11 @@ export class TrackingEngine {
     this.running = false;
     this.stopLoop();
     this.camera.stop();
-    this.video.pause();
-    this.video.srcObject = null;
+    this.clearVideo();
+    this.releaseDetector();
+    this.cameraReady = false;
+    this.modelReady = false;
+    this.poseLoading = false;
     this.pipeline.setActive(false);
     if (this.state !== 'galat') this.state = 'berhenti';
     this.stats = { ...this.stats, fps: 0, inferMs: 0 };
@@ -286,6 +435,7 @@ export class TrackingEngine {
     const profile = PROFILES[S.profile];
     const minInterval = 1000 / profile.targetFps;
     const det = this.detector;
+    this.maybeLoadPose();
     if (!det || this.video.readyState < 2 || this.video.videoWidth === 0) {
       this.emitFrame(this.pipeline.tick(now));
       return;
@@ -302,6 +452,11 @@ export class TrackingEngine {
       this.inferAcc += dt;
       this.fpsCount++;
       const state = this.pipeline.update(frame, now);
+      if (this.awaitingFirst) {
+        this.awaitingFirst = false;
+        this.timings.firstResultMs = Math.round(this.env.now() - this.t0);
+        this.emitState();
+      }
       const span = now - this.fpsWindowStart;
       if (span >= 1000) {
         this.stats = { ...this.stats, fps: Math.round((this.fpsCount * 1000) / span), inferMs: Math.round((this.inferAcc / this.fpsCount) * 10) / 10 };
@@ -338,15 +493,9 @@ export class TrackingEngine {
     this.startToken++;
     this.stopLoop();
     this.camera.stop();
-    try {
-      this.video.pause();
-      this.video.srcObject = null;
-    } catch {
-      /* elemen sudah dilepas */
-    }
+    this.clearVideo();
     this.pipeline.setActive(false);
-    this.detector?.close();
-    this.detector = null;
+    this.releaseDetector(); // detektor milik manager aplikasi: hanya dilepas, ditutup manager bila tidak dipakai lagi
     this.offVis?.();
     this.offVis = null;
     this.listeners.clear();

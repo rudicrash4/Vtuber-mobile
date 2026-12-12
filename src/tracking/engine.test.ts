@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CameraError, CameraManager, mapCameraError, type CameraEnv } from './camera';
 import type { Detector, DetectorLoader } from './detector';
+import { DetectorManager, type ManagerTimers } from './detectorManager';
 import { ModelLoadError } from './detector';
 import { TrackingEngine, type EngineEnv } from './engine';
 import { frame } from './fixtures';
@@ -23,7 +24,7 @@ class FakeStream {
   getTracks() { return [this.track]; }
   getVideoTracks() { return [this.track]; }
 }
-function camEnv(opts: { fail?: string; devices?: number; secure?: boolean; noMedia?: boolean } = {}) {
+function camEnv(opts: { fail?: string; devices?: number; secure?: boolean; noMedia?: boolean; gate?: Promise<void>; neverEnumerate?: boolean } = {}) {
   const streams: FakeStream[] = [];
   const calls: unknown[] = [];
   const env: CameraEnv = {
@@ -31,12 +32,13 @@ function camEnv(opts: { fail?: string; devices?: number; secure?: boolean; noMed
     mediaDevices: opts.noMedia ? undefined : {
       getUserMedia: async (c?: unknown) => {
         calls.push(c);
+        if (opts.gate) await opts.gate;
         if (opts.fail) { const e = new Error('x'); e.name = opts.fail; throw e; }
         const s = new FakeStream();
         streams.push(s);
         return s as unknown as MediaStream;
       },
-      enumerateDevices: async () => Array.from({ length: opts.devices ?? 2 }, (_, i) => ({ kind: 'videoinput', deviceId: i === 0 ? 'cam-front' : `cam-${i}`, label: `Kamera ${i}` }) as MediaDeviceInfo),
+      enumerateDevices: () => opts.neverEnumerate ? new Promise<MediaDeviceInfo[]>(() => {}) : Promise.resolve(Array.from({ length: opts.devices ?? 2 }, (_, i) => ({ kind: 'videoinput', deviceId: i === 0 ? 'cam-front' : `cam-${i}`, label: `Kamera ${i}` }) as MediaDeviceInfo)),
     },
     permissions: { query: async () => ({ state: 'prompt', onchange: null }) },
   };
@@ -57,6 +59,7 @@ describe('CameraManager', () => {
     const { env, calls } = camEnv();
     const cam = new CameraManager(env);
     await cam.start(REQ);
+    await new Promise((r) => setTimeout(r, 0)); // enumerasi perangkat berjalan di latar belakang
     expect(cam.status).toBe('aktif');
     expect(cam.permission).toBe('granted');
     expect(JSON.stringify(calls[0])).toContain('"facingMode":"user"');
@@ -154,6 +157,8 @@ interface Harness {
   det: FakeDetector;
   hide(): void;
   pending(): number;
+  mgr: DetectorManager;
+  fireIdle(): void;
 }
 class FakeDetector implements Detector {
   delegate = 'CPU';
@@ -176,8 +181,8 @@ class FakeDetector implements Detector {
   }
   close() { this.closed = true; }
 }
-function harness(opts: { settings?: Partial<ReturnType<typeof defaultSettings>>; loader?: DetectorLoader; camFail?: string } = {}): Harness {
-  const { env, streams } = camEnv({ fail: opts.camFail });
+function harness(opts: { settings?: Partial<ReturnType<typeof defaultSettings>>; loader?: DetectorLoader; camFail?: string; idle?: boolean; camOpts?: Parameters<typeof camEnv>[0] } = {}): Harness {
+  const { env, streams } = camEnv({ fail: opts.camFail, ...opts.camOpts });
   const cam = new CameraManager(env);
   const settings = { ...defaultSettings(), mode: 'direct' as const, smoothing: 0, lostRecovery: 0.3, ...opts.settings };
   const pipeline = new TrackingPipeline(settings);
@@ -195,8 +200,12 @@ function harness(opts: { settings?: Partial<ReturnType<typeof defaultSettings>>;
     onVisibility: (f) => { hiddenCb = f; return () => { hiddenCb = null; }; },
   };
   const loader: DetectorLoader = opts.loader ?? (async ({ pose }) => { if (pose) det.hasPose = true; return det; });
-  const engine = new TrackingEngine(cam, pipeline, video as unknown as HTMLVideoElement, loader, eenv);
+  let idleFn: (() => void) | null = null;
+  const timers: ManagerTimers = { set: (f) => { idleFn = f; return 1; }, clear: () => { idleFn = null; }, now: () => now };
+  const mgr = new DetectorManager(loader, opts.idle ? 60000 : 0, timers);
+  const engine = new TrackingEngine(cam, pipeline, video as unknown as HTMLVideoElement, mgr, eenv);
   return {
+    mgr, fireIdle() { const f = idleFn; idleFn = null; f?.(); },
     engine, cam, pipeline, streams, video, det,
     advance(ms, step = 33) {
       for (let t = 0; t < ms; t += step) { now += step; const f = cb; cb = null; f?.(now); }
@@ -255,21 +264,25 @@ describe('TrackingEngine', () => {
     expect(h.pending()).toBe(0);
   });
 
-  it('model gagal dimuat: pesan jelas dan kamera TIDAK dinyalakan', async () => {
+  it('model gagal dimuat: pesan jelas dan kamera yang sudah menyala dihentikan', async () => {
     const h = harness({ loader: async () => { throw new ModelLoadError('assets-missing'); } });
     await h.engine.start();
     expect(h.engine.state).toBe('galat');
     expect(h.engine.error?.kind).toBe('model');
     expect(h.engine.error?.message).toContain('File model tracking tidak ditemukan');
-    expect(h.streams).toHaveLength(0);
+    // kamera dimulai paralel; setelah model gagal, stream harus dihentikan (tidak berjalan diam-diam)
+    for (const st of h.streams) expect(st.track.stopped).toBe(true);
+    expect(h.cam.active).toBe(false);
+    expect(h.video.srcObject).toBeNull();
   });
 
   it('model berhasil dimuat sekali dan dipakai ulang pada start berikutnya', async () => {
     let loads = 0;
     const det = new FakeDetector();
-    const h = harness({ loader: async () => { loads++; return det; } });
+    const h = harness({ idle: true, loader: async () => { loads++; return det; } });
     await h.engine.start();
     h.engine.stop();
+    expect(det.closed).toBe(false); // hangat selama masa idle
     await h.engine.start();
     expect(loads).toBe(1);
     expect(h.engine.state).toBe('berjalan');
@@ -323,14 +336,15 @@ describe('TrackingEngine', () => {
     expect(h.streams).toHaveLength(1);
   });
 
-  it('dispose saat start masih menunggu model: kamera tidak pernah dinyalakan', async () => {
+  it('dispose saat start masih menunggu model: semua stream dimatikan', async () => {
     let release: (d: Detector) => void = () => {};
     const h = harness({ loader: () => new Promise<Detector>((r) => { release = r; }) });
     const p = h.engine.start();
     h.engine.dispose();
     release(new FakeDetector());
     await p;
-    expect(h.streams).toHaveLength(0);
+    for (const st of h.streams) expect(st.track.stopped).toBe(true); // kamera yang terlanjur menyala dimatikan
+    expect(h.cam.active).toBe(false);
   });
 
   it('stop saat menunggu izin kamera: stream yang terlambat tetap dimatikan', async () => {
@@ -345,7 +359,9 @@ describe('TrackingEngine', () => {
   it('model pose hanya dijalankan tiap N siklus sesuai profil', async () => {
     const h = harness({ settings: { profile: 'performance', body: true } });
     await h.engine.start();
-    h.advance(1500);
+    h.advance(100);
+    await new Promise((r) => setTimeout(r, 0)); // model pose dimuat malas setelah wajah berjalan
+    h.advance(1400);
     expect(h.det.poseCalls).toBeGreaterThan(3);
     expect(h.det.poseCalls).toBeLessThan(h.det.calls * 0.5);
   });
@@ -370,6 +386,222 @@ describe('TrackingEngine', () => {
     await h.engine.start();
     await h.engine.start(); // diabaikan saat sudah berjalan
     expect(h.pending()).toBe(1);
+  });
+});
+
+describe('Startup kamera dan detektor (Fase 5.1)', () => {
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  it('pratinjau kamera tampil SEBELUM model selesai dimuat; tracking mulai setelah keduanya siap', async () => {
+    let release: (d: Detector) => void = () => {};
+    const h = harness({ loader: () => new Promise<Detector>((r) => { release = r; }) });
+    const p = h.engine.start();
+    await tick();
+    expect(h.engine.state).toBe('memulai');
+    expect(h.engine.cameraReady).toBe(true);
+    expect(h.engine.modelReady).toBe(false);
+    expect(h.video.srcObject).toBeTruthy();
+    expect(h.pending()).toBe(0); // belum ada loop deteksi
+    expect(h.engine.timings.previewMs).toBeDefined();
+    release(h.det);
+    await p;
+    expect(h.engine.state).toBe('berjalan');
+    expect(h.engine.modelReady).toBe(true);
+  });
+
+  it('kamera dan model diminta bersamaan (tidak berurutan)', async () => {
+    const order: string[] = [];
+    let gate!: () => void;
+    const g = new Promise<void>((r) => { gate = r; });
+    const h = harness({ camOpts: { gate: g }, loader: async () => { order.push('loader'); return new FakeDetector(); } });
+    const p = h.engine.start();
+    await tick();
+    expect(order).toEqual(['loader']); // model berjalan walau kamera belum menjawab
+    gate();
+    await p;
+    expect(h.engine.state).toBe('berjalan');
+  });
+
+  it('pratinjau tidak menunggu enumerasi perangkat', async () => {
+    const h = harness({ camOpts: { neverEnumerate: true } });
+    await h.engine.start();
+    expect(h.engine.state).toBe('berjalan');
+  });
+
+  it('model gagal setelah kamera aktif: kamera mati, galat jelas, tombol coba lagi berhasil', async () => {
+    let fail = true;
+    const h = harness({ loader: async () => { if (fail) throw new ModelLoadError('download'); return new FakeDetector(); } });
+    await h.engine.start();
+    expect(h.engine.state).toBe('galat');
+    expect(h.engine.error?.kind).toBe('model');
+    expect(h.cam.active).toBe(false);
+    fail = false;
+    await h.engine.start(); // coba lagi
+    expect(h.engine.state).toBe('berjalan');
+    expect(h.engine.error).toBeNull();
+  });
+
+  it('kamera ditolak segera ditampilkan tanpa menunggu model; model yang terlambat dilepas', async () => {
+    let release: (d: Detector) => void = () => {};
+    const h = harness({ camFail: 'NotAllowedError', idle: true, loader: () => new Promise<Detector>((r) => { release = r; }) });
+    await h.engine.start();
+    expect(h.engine.state).toBe('galat');
+    expect(h.engine.error?.kind).toBe('camera');
+    release(new FakeDetector());
+    await tick();
+    expect(h.mgr.leases).toBe(0);
+  });
+
+  it('model badan dimuat malas: tracking wajah berjalan sebelum model badan siap; kegagalan pose tidak fatal', async () => {
+    let finish: () => void = () => {};
+    let rejectPose: (e: Error) => void = () => {};
+    const det = new FakeDetector();
+    det.ensurePose = () => new Promise<void>((res, rej) => { finish = () => { det.hasPose = true; res(); }; rejectPose = rej; });
+    const h = harness({ settings: { body: true }, loader: async () => det });
+    await h.engine.start();
+    h.advance(400);
+    expect(h.engine.state).toBe('berjalan');
+    expect(det.calls).toBeGreaterThan(3); // wajah sudah berjalan
+    expect(det.poseCalls).toBe(0);
+    expect(h.engine.poseLoading).toBe(true);
+    rejectPose(new Error('pose gagal'));
+    await tick();
+    expect(h.engine.state).toBe('berjalan'); // tidak fatal
+    expect(h.engine.notice).toContain('Tracking wajah tetap berjalan');
+    void finish;
+  });
+
+  it('pose selesai dimuat: waktu dicatat dan pose mulai berjalan', async () => {
+    const det = new FakeDetector();
+    const h = harness({ settings: { body: true, profile: 'performance' }, loader: async () => det });
+    await h.engine.start();
+    h.advance(100);
+    await tick();
+    h.advance(1500);
+    expect(det.hasPose).toBe(true);
+    expect(h.engine.timings.poseLoadMs).toBeDefined();
+    expect(det.poseCalls).toBeGreaterThan(0);
+  });
+
+  it('start/stop ditekan berulang cepat: tidak ada galat busy, semua stream mati, start akhir berhasil', async () => {
+    const h = harness({ idle: true });
+    const ps: Promise<void>[] = [];
+    for (let i = 0; i < 8; i++) { ps.push(h.engine.start()); h.engine.stop(); }
+    await Promise.all(ps);
+    await tick();
+    for (const st of h.streams) expect(st.track.stopped).toBe(true);
+    expect(h.engine.state).toBe('berhenti');
+    expect(h.mgr.leases).toBe(0);
+    await h.engine.start();
+    expect(h.engine.state).toBe('berjalan');
+    expect(h.engine.error).toBeNull();
+    expect(h.streams.filter((x) => !x.track.stopped)).toHaveLength(1);
+  });
+
+  it('waktu startup terukur: preview, getUserMedia, detektor siap, hasil pertama', async () => {
+    const h = harness();
+    await h.engine.start();
+    expect(h.engine.timings.previewMs).toBeDefined();
+    expect(h.engine.timings.getUserMediaMs).toBeDefined();
+    expect(h.engine.timings.detectorReadyMs).toBeDefined();
+    expect(h.engine.timings.firstResultMs).toBeUndefined();
+    h.advance(100);
+    expect(h.engine.timings.firstResultMs).toBeDefined();
+  });
+
+  it('dispose melepas lease tetapi detektor ditutup manager hanya bila tidak dipakai lagi', async () => {
+    const h = harness({ idle: true });
+    await h.engine.start();
+    const lease2 = await h.mgr.acquire(); // pemakai lain (mis. halaman lain)
+    h.engine.dispose();
+    h.fireIdle();
+    expect(h.det.closed).toBe(false);
+    lease2.release();
+    h.fireIdle();
+    expect(h.det.closed).toBe(true);
+  });
+});
+
+describe('DetectorManager', () => {
+  const timers = () => { let fn: (() => void) | null = null; return { t: { set: (f: () => void) => { fn = f; return 1; }, clear: () => { fn = null; }, now: () => 0 } as ManagerTimers, fire: () => { const f = fn; fn = null; f?.(); } }; };
+
+  it('acquire bersamaan berbagi satu pemuatan (tidak ada detektor ganda)', async () => {
+    let loads = 0; const det = new FakeDetector();
+    const m = new DetectorManager(async () => { loads++; await Promise.resolve(); return det; }, 0);
+    const [a, b, c] = await Promise.all([m.acquire(), m.acquire(), m.acquire()]);
+    expect(loads).toBe(1);
+    expect(a.detector).toBe(det); expect(b.detector).toBe(det); expect(c.detector).toBe(det);
+    expect(m.leases).toBe(3);
+  });
+
+  it('tidak ditutup selama masih ada lease; ditutup setelah lease terakhir dan masa idle', async () => {
+    const { t, fire } = timers(); const det = new FakeDetector();
+    const m = new DetectorManager(async () => det, 1000, t);
+    const a = await m.acquire(); const b = await m.acquire();
+    a.release(); a.release(); // idempoten
+    fire();
+    expect(det.closed).toBe(false);
+    b.release();
+    expect(det.closed).toBe(false); // masih hangat
+    fire();
+    expect(det.closed).toBe(true);
+    expect(m.ready).toBe(false);
+  });
+
+  it('acquire saat masa idle membatalkan penutupan dan memakai ulang detektor', async () => {
+    const { t, fire } = timers(); let loads = 0; const det = new FakeDetector();
+    const m = new DetectorManager(async () => { loads++; return det; }, 1000, t);
+    (await m.acquire()).release();
+    const again = await m.acquire();
+    fire();
+    expect(det.closed).toBe(false);
+    expect(again.cached).toBe(true);
+    expect(loads).toBe(1);
+  });
+
+  it('gagal memuat: tidak ada lease tertinggal dan percobaan berikutnya memuat ulang', async () => {
+    let n = 0;
+    const m = new DetectorManager(async () => { n++; if (n === 1) throw new ModelLoadError('download'); return new FakeDetector(); }, 0);
+    await expect(m.acquire()).rejects.toThrow();
+    expect(m.leases).toBe(0);
+    expect((await m.acquire()).detector).toBeTruthy();
+    expect(n).toBe(2);
+  });
+
+  it('ensurePose berbagi satu pemuatan untuk panggilan bersamaan', async () => {
+    const det = new FakeDetector(); let calls = 0;
+    det.ensurePose = async () => { calls++; await Promise.resolve(); det.hasPose = true; };
+    const m = new DetectorManager(async () => det, 0);
+    const l = await m.acquire();
+    await Promise.all([m.ensurePose(l), m.ensurePose(l), m.ensurePose(l)]);
+    expect(calls).toBe(1);
+  });
+
+  it('loader selalu dipanggil dengan pose=false (pose malas)', async () => {
+    let seen: boolean | null = null;
+    const m = new DetectorManager(async ({ pose }) => { seen = pose; return new FakeDetector(); }, 0);
+    await m.acquire();
+    expect(seen).toBe(false);
+  });
+});
+
+describe('CameraManager: pembatalan', () => {
+  it('stop saat getUserMedia menunggu: stream terlambat dimatikan dan permintaan baru tidak ditolak busy', async () => {
+    let open!: () => void;
+    const gate = new Promise<void>((r) => { open = r; });
+    const { env, streams } = camEnv({ gate });
+    const cam = new CameraManager(env);
+    const p1 = cam.start(REQ).catch((e) => e);
+    cam.stop();
+    const p2 = cam.start(REQ);
+    open();
+    const r1 = await p1;
+    await p2;
+    expect(r1).toBeInstanceOf(CameraError);
+    expect(streams).toHaveLength(2);
+    expect(streams[0].track.stopped).toBe(true);
+    expect(streams[1].track.stopped).toBe(false);
+    expect(cam.active).toBe(true);
   });
 });
 
