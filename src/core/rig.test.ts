@@ -5,6 +5,7 @@ import {
   addBone,
   applyPose,
   bindLayer,
+  canReparent,
   clampDelta,
   computeWorld,
   descendantsOf,
@@ -268,5 +269,25 @@ describe('ikatan layer dan pose rigid', () => {
     const s = bindLayer(chain(), 'L', 't');
     const [out] = applyPose([layer('L', 0, 10)], s, { r: 90 * DEG });
     expect(out.x).toBeGreaterThan(20); // berayun ke kanan mengikuti root
+  });
+});
+
+describe('canReparent (Fase 6)', () => {
+  const bones = [
+    makeBone({ id: 'a', name: 'A' }),
+    makeBone({ id: 'b', name: 'B', parentId: 'a' }),
+    makeBone({ id: 'c', name: 'C', parentId: 'b' }),
+    makeBone({ id: 'd', name: 'D' }),
+  ];
+  it('menolak diri sendiri, keturunan (siklus), bone tak dikenal, dan induk yang sama', () => {
+    expect(canReparent(bones, 'a', 'a').ok).toBe(false);
+    expect(canReparent(bones, 'a', 'c').ok).toBe(false);
+    expect(canReparent(bones, 'a', 'zzz').ok).toBe(false);
+    expect(canReparent(bones, 'zzz', 'a').ok).toBe(false);
+    expect(canReparent(bones, 'b', 'a').ok).toBe(false);
+  });
+  it('mengizinkan induk valid dan akar', () => {
+    expect(canReparent(bones, 'c', 'd').ok).toBe(true);
+    expect(canReparent(bones, 'b', null).ok).toBe(true);
   });
 });

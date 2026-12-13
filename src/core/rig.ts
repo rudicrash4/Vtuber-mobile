@@ -298,6 +298,19 @@ export function updateBone(state: RigState, id: string, patch: Partial<Omit<Bone
   return { ...state, bones };
 }
 
+export type ReparentCheck = { ok: true } | { ok: false; reason: string };
+
+/** Memeriksa apakah `id` boleh dipindah ke `newParentId` (null = akar) tanpa mengubah apa pun. */
+export function canReparent(bones: readonly Bone[], id: string, newParentId: string | null): ReparentCheck {
+  if (!boneById(bones, id)) return { ok: false, reason: 'Bone tidak ditemukan.' };
+  if (newParentId === null) return { ok: true };
+  if (!boneById(bones, newParentId)) return { ok: false, reason: 'Induk baru tidak ditemukan.' };
+  if (newParentId === id) return { ok: false, reason: 'Bone tidak bisa menjadi induk dirinya sendiri.' };
+  if (descendantsOf(bones, id).has(newParentId)) return { ok: false, reason: 'Keturunan tidak bisa menjadi induk (membuat siklus).' };
+  if (boneById(bones, id)!.parentId === newParentId) return { ok: false, reason: 'Induk sudah sama.' };
+  return { ok: true };
+}
+
 /**
  * Mengganti induk bone dengan mempertahankan posisi dan rotasi dunia (rest).
  * Menolak bila induk baru adalah bone itu sendiri atau keturunannya (siklus).

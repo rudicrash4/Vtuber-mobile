@@ -33,8 +33,11 @@ import { icon, type IconName } from '../icons';
 import { ALL_CATEGORIES, filterSort, matchesLayerFilter, matchesQuery, type LayerFilter, type PartSort } from '../listing';
 import { newLayerFromPart, type Layer, type LayerGroup, type Part } from '../core/model';
 import { suggestPlacement } from '../core/placement';
+import { groupPartsBySheet, partUsageCount } from '../core/models';
+import { cycleNext, snapAngle, snapValue, SNAP } from '../core/selection';
+import { modelBar } from './modelBar';
 import { alphaAt, loadSheet, partThumbnail, releaseSheets } from '../sheet';
-import { ibtn, lazyThumb, listToolbar, panelTitle, replaceKeepScroll, setPressed } from '../ui';
+import { ibtn, tbtn, lazyThumb, listToolbar, panelTitle, replaceKeepScroll, setPressed } from '../ui';
 import { Viewport } from '../core/viewport';
 import { attachGestures } from '../gestures';
 import { createWorkspace } from '../workspace';
@@ -43,16 +46,21 @@ interface State {
   layers: Layer[];
   groups: LayerGroup[];
 }
-type Tool = 'pilih' | 'pivot';
+type Tool = 'pilih' | 'pindah' | 'putar' | 'skala' | 'pivot' | 'tembus';
 
 type Drag =
   | { kind: 'move'; startWorld: Point; ids: Set<string>; orig: Layer[] }
-  | { kind: 'rotate'; id: string; pivotS: Point }
+  | { kind: 'rotate'; id: string; pivotS: Point; base: number | null; startAngle: number }
   | { kind: 'scale'; id: string; pivotS: Point; startDist: number; sx: number; sy: number }
   | { kind: 'pivot'; id: string; orig: Layer }
   | null;
 
-const HANDLE_HIT_PX = 24;
+function tbtnSmall(name: IconName, text: string, onclick: () => void): HTMLButtonElement {
+  const b = tbtn(name, text, onclick, 'small');
+  return b;
+}
+
+const HANDLE_HIT_PX = 28;
 const ALPHA_HIT = 8;
 
 export const assemblyView: View = async (ctx) => {
@@ -93,7 +101,9 @@ export const assemblyView: View = async (ctx) => {
   }
   ctx.onLeave(() => releaseSheets());
 
-  const saved = await ctx.store.getAssembly(projectId);
+  const model = await ctx.store.getActiveModel(projectId);
+  const allModels = await ctx.store.listModels(projectId);
+  const saved = await ctx.store.getAssembly(model.id);
   let state: State = {
     layers: (saved?.layers ?? []).filter((l) => partById.has(l.partId)),
     groups: saved?.groups ?? [],
@@ -135,7 +145,7 @@ export const assemblyView: View = async (ctx) => {
     const snapshot: State = JSON.parse(JSON.stringify(state));
     saving = saving.then(async () => {
       try {
-        await ctx.store.saveAssembly({
+        await ctx.store.saveAssembly(model.id, {
           projectId: project!.id,
           layers: snapshot.layers,
           groups: snapshot.groups,
@@ -251,18 +261,20 @@ export const assemblyView: View = async (ctx) => {
         c.moveTo(g.pivotS.x, g.pivotS.y - 12);
         c.lineTo(g.pivotS.x, g.pivotS.y + 12);
         c.stroke();
-        if (tool === 'pilih' && !pl.locked) {
+        if (!pl.locked) {
           c.strokeStyle = '#a78bfa';
-          c.lineWidth = 1.5;
-          c.beginPath();
-          c.moveTo(g.topS.x, g.topS.y);
-          c.lineTo(g.rotateS.x, g.rotateS.y);
-          c.stroke();
           c.fillStyle = '#a78bfa';
-          c.beginPath();
-          c.arc(g.rotateS.x, g.rotateS.y, 9, 0, Math.PI * 2);
-          c.fill();
-          c.fillRect(g.scaleS.x - 8, g.scaleS.y - 8, 16, 16);
+          c.lineWidth = 1.5;
+          if (tool === 'pilih' || tool === 'putar') {
+            c.beginPath();
+            c.moveTo(g.topS.x, g.topS.y);
+            c.lineTo(g.rotateS.x, g.rotateS.y);
+            c.stroke();
+            c.beginPath();
+            c.arc(g.rotateS.x, g.rotateS.y, 11, 0, Math.PI * 2);
+            c.fill();
+          }
+          if (tool === 'pilih' || tool === 'skala') c.fillRect(g.scaleS.x - 10, g.scaleS.y - 10, 20, 20);
         }
       }
     },
@@ -288,24 +300,64 @@ export const assemblyView: View = async (ctx) => {
     stage.invalidate();
   }
 
-  /** Layer teratas di titik dunia: utamakan piksel tidak transparan, cadangan kotak pembatas. */
-  function hitLayer(world: Point): Layer | null {
-    const boxHits: Layer[] = [];
+  /** Semua layer di titik dunia, dari depan ke belakang (piksel tidak transparan; cadangan kotak pembatas). */
+  function hitLayers(world: Point): Layer[] {
+    const solid: Layer[] = [];
+    const boxOnly: Layer[] = [];
     for (let i = state.layers.length - 1; i >= 0; i--) {
       const l = state.layers[i];
       const part = partById.get(l.partId);
       if (!l.visible || !part) continue;
       const t = transformOf(l, part);
       if (!hitTestLayer(t, world)) continue;
-      boxHits.push(l);
       const local = worldToLocal(t, world.x, world.y);
       const bmp = bitmaps.get(part.assetId);
-      if (local && bmp && alphaAt(bmp, part.x + local.x, part.y + local.y) > ALPHA_HIT) return l;
+      if (local && bmp && alphaAt(bmp, part.x + local.x, part.y + local.y) > ALPHA_HIT) solid.push(l);
+      else boxOnly.push(l);
     }
-    return boxHits[0] ?? null;
+    return solid.length ? solid : boxOnly;
   }
 
   const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+
+  let lastTap: { screen: Point; at: number } | null = null;
+  let snapOn = false;
+  let picker: HTMLElement | null = null;
+  function hidePicker() {
+    picker?.remove();
+    picker = null;
+  }
+  /** Daftar layer di bawah titik ketuk (Pilih Tembus): memilih yang tersembunyi di balik layer lain. */
+  function showPicker(screen: Point, under: Layer[]) {
+    hidePicker();
+    if (under.length === 0) {
+      say('Tidak ada layer di titik ini.', 'info');
+      return;
+    }
+    const pick = (l: Layer) => {
+      selected = multi ? new Set([...selected, l.id]) : new Set([l.id]);
+      primary = l.id;
+      hidePicker();
+      syncUI();
+    };
+    picker = h(
+      'div',
+      { class: 'picker', role: 'listbox', 'aria-label': 'Layer di titik ini' },
+      ...under.map((l, i) =>
+        h(
+          'button',
+          { type: 'button', class: `picker-item${l.id === primary ? ' on' : ''}`, role: 'option', onclick: () => pick(l) },
+          h('span', { class: 'name' }, partName(l)),
+          h('span', { class: 'sub' }, i === 0 ? 'paling depan' : `di belakang ${i}`),
+        ),
+      ),
+    );
+    const s = stage.size();
+    picker.style.left = `${Math.min(Math.max(8, screen.x), Math.max(8, s.w - 190))}px`;
+    picker.style.top = `${Math.min(Math.max(8, screen.y), Math.max(8, s.h - 60 - under.length * 44))}px`;
+    stage.wrap.append(picker);
+  }
+  ctx.onLeave(hidePicker);
 
   const detach = attachGestures(
     stage.canvas,
@@ -320,11 +372,34 @@ export const assemblyView: View = async (ctx) => {
             return true;
           }
           const g = geometryFor(pl);
-          if (dist(screen, g.rotateS) <= HANDLE_HIT_PX) {
-            drag = { kind: 'rotate', id: pl.id, pivotS: g.pivotS };
+          const showRot = tool === 'pilih' || tool === 'putar';
+          const showScale = tool === 'pilih' || tool === 'skala';
+          if (showRot && dist(screen, g.rotateS) <= HANDLE_HIT_PX) {
+            drag = { kind: 'rotate', id: pl.id, pivotS: g.pivotS, base: null, startAngle: 0 };
             return true;
           }
-          if (dist(screen, g.scaleS) <= HANDLE_HIT_PX) {
+          if (tool === 'putar') {
+            drag = {
+              kind: 'rotate',
+              id: pl.id,
+              pivotS: g.pivotS,
+              base: pl.rotation,
+              startAngle: Math.atan2(screen.y - g.pivotS.y, screen.x - g.pivotS.x),
+            };
+            return true;
+          }
+          if (tool === 'skala' && dist(screen, g.pivotS) > 8) {
+            drag = {
+              kind: 'scale',
+              id: pl.id,
+              pivotS: g.pivotS,
+              startDist: Math.max(1, dist(screen, g.pivotS)),
+              sx: pl.scaleX,
+              sy: pl.scaleY,
+            };
+            return true;
+          }
+          if (showScale && dist(screen, g.scaleS) <= HANDLE_HIT_PX) {
             drag = {
               kind: 'scale',
               id: pl.id,
@@ -336,8 +411,10 @@ export const assemblyView: View = async (ctx) => {
             return true;
           }
         }
-        if (tool !== 'pilih') return false;
-        const hit = hitLayer(world);
+        if (tool !== 'pilih' && tool !== 'pindah') return false;
+        const under = hitLayers(world);
+        // Bila layer terpilih berada di bawah jari (mis. hasil pilih-bergilir), seret yang itu, bukan yang paling depan.
+        const hit = (primary && under.find((l) => l.id === primary)) || under[0];
         if (!hit || hit.locked) return false;
         if (!selected.has(hit.id)) {
           selected = multi ? new Set([...selected, hit.id]) : new Set([hit.id]);
@@ -360,10 +437,17 @@ export const assemblyView: View = async (ctx) => {
         if (drag.kind === 'move') {
           state = {
             ...state,
-            layers: moveLayers(drag.orig, drag.ids, world.x - drag.startWorld.x, world.y - drag.startWorld.y),
+            layers: moveLayers(
+              drag.orig,
+              drag.ids,
+              snapOn ? snapValue(world.x - drag.startWorld.x, SNAP.move) : world.x - drag.startWorld.x,
+              snapOn ? snapValue(world.y - drag.startWorld.y, SNAP.move) : world.y - drag.startWorld.y,
+            ),
           };
         } else if (drag.kind === 'rotate') {
-          const angle = Math.atan2(screen.y - drag.pivotS.y, screen.x - drag.pivotS.x) + Math.PI / 2;
+          const cur = Math.atan2(screen.y - drag.pivotS.y, screen.x - drag.pivotS.x);
+          let angle = drag.base === null ? cur + Math.PI / 2 : drag.base + (cur - drag.startAngle);
+          if (snapOn) angle = snapAngle(angle, SNAP.angleDeg);
           const id = drag.id;
           state = { ...state, layers: state.layers.map((l) => (l.id === id ? { ...l, rotation: angle } : l)) };
         } else if (drag.kind === 'scale') {
@@ -372,7 +456,7 @@ export const assemblyView: View = async (ctx) => {
           state = {
             ...state,
             layers: state.layers.map((l) =>
-              l.id === id ? { ...l, scaleX: clampScale(sx * f), scaleY: clampScale(sy * f) } : l,
+              l.id === id ? { ...l, scaleX: clampScale(snapOn ? snapValue(sx * f, SNAP.scale) : sx * f), scaleY: clampScale(snapOn ? snapValue(sy * f, SNAP.scale) : sy * f) } : l,
             ),
           };
         } else {
@@ -409,7 +493,18 @@ export const assemblyView: View = async (ctx) => {
           }
           return;
         }
-        const hit = hitLayer(world);
+        const under = hitLayers(world);
+        if (tool === 'tembus') {
+          showPicker(screen, under);
+          return;
+        }
+        hidePicker();
+        // Ketuk berulang di titik yang sama memilih layer di belakangnya (tanpa mengubah urutan layer).
+        const sameSpot = lastTap && dist(lastTap.screen, screen) <= 14 && Date.now() - lastTap.at < 4000;
+        const nextId = sameSpot && under.length > 1 ? cycleNext(under.map((l) => l.id), primary) : (under[0]?.id ?? null);
+        lastTap = { screen, at: Date.now() };
+        const hit = nextId ? under.find((l) => l.id === nextId) : undefined;
+        if (hit && under.length > 1) say(`Dipilih: ${partName(hit)} (${under.indexOf(hit) + 1} dari ${under.length} yang bertumpuk). Ketuk lagi untuk layer di belakangnya.`, 'info');
         if (multi) {
           if (hit) {
             if (selected.has(hit.id)) {
@@ -432,16 +527,32 @@ export const assemblyView: View = async (ctx) => {
   ctx.onLeave(detach);
 
   // ---------- Aksi ----------
-  function addPart(part: Part) {
+  function addParts(list: Part[]) {
     const s = stage.size();
     const center = vp.screenToWorld({ x: s.w / 2, y: s.h / 2 });
+    let layers = state.layers;
+    const ids: string[] = [];
+    list.forEach((part, i) => {
+      const layer = newLayerFromPart(crypto.randomUUID(), part, Math.round(center.x + i * 12), Math.round(center.y + i * 12));
+      layers = insertByZ(layers, layer, categoryZ(part.category), (l) => categoryZ(partById.get(l.partId)?.category ?? 'custom'));
+      ids.push(layer.id);
+    });
+    selected = new Set(ids);
+    primary = ids[ids.length - 1] ?? null;
+    commit({ ...state, layers });
+    say(`${list.length} bagian ditambahkan ke model "${model.name}".`);
+  }
+
+  function addPart(part: Part, at?: Point) {
+    const s = stage.size();
+    const center = at ?? vp.screenToWorld({ x: s.w / 2, y: s.h / 2 });
     const layer = newLayerFromPart(crypto.randomUUID(), part, Math.round(center.x), Math.round(center.y));
     const z = categoryZ(part.category);
     const layers = insertByZ(state.layers, layer, z, (l) => categoryZ(partById.get(l.partId)?.category ?? 'custom'));
     selected = new Set([layer.id]);
     primary = layer.id;
     commit({ ...state, layers });
-    say(`"${part.name}" ditambahkan ke rakitan.`);
+    say(`"${part.name}" ditambahkan ke model "${model.name}".`);
   }
 
   function autoArrange() {
@@ -523,38 +634,65 @@ export const assemblyView: View = async (ctx) => {
   ws.canvasHost.append(stage.wrap);
 
   const TOOL_HINT: Record<Tool, string> = {
-    pilih: 'Ketuk layer untuk memilih, seret untuk memindah. Seret bulatan ungu untuk memutar, kotak ungu untuk skala. Dua jari: geser dan zoom.',
+    pilih: 'Ketuk layer untuk memilih (ketuk lagi di titik yang sama untuk layer di belakangnya). Seret untuk memindah; bulatan ungu memutar, kotak ungu menskala. Dua jari: geser dan zoom.',
+    pindah: 'Seret layer terpilih untuk memindah. Dua jari: geser dan zoom kanvas.',
+    putar: 'Seret di mana saja untuk memutar layer terpilih mengelilingi pivot. Dua jari: geser dan zoom.',
+    skala: 'Seret menjauh atau mendekati pivot untuk menskala layer terpilih. Dua jari: geser dan zoom.',
     pivot: 'Ketuk atau seret di kanvas untuk memindahkan pivot layer terpilih (tampilan layer tidak bergeser).',
+    tembus: 'Ketuk kanvas untuk melihat semua layer di titik itu, lalu pilih salah satu (layer penutup tidak disembunyikan).',
   };
   const toolBtns = new Map<Tool, HTMLButtonElement>();
   const toolDefs: Array<[Tool, IconName, string, string]> = [
-    ['pilih', 'cursor', 'Pilih', 'Pilih dan geser layer'],
+    ['pilih', 'cursor', 'Pilih', 'Pilih, geser, putar, dan skala layer'],
+    ['pindah', 'move', 'Pindah', 'Mode pindah'],
+    ['putar', 'rotate', 'Putar', 'Mode putar'],
+    ['skala', 'fit', 'Skala', 'Mode skala'],
     ['pivot', 'pivot', 'Pivot', 'Atur pivot layer'],
+    ['tembus', 'layers', 'Tembus', 'Pilih tembus: pilih layer yang tertutup'],
   ];
   for (const [id, ic, text, label] of toolDefs) {
     toolBtns.set(id, ibtn(ic, label, () => {
       tool = id;
+      hidePicker();
       say(TOOL_HINT[id], 'info');
       syncUI();
     }, { cls: 'tool-btn', text, pressed: id === tool }));
   }
+  const btnSnap = ibtn('sort', 'Tempel ke kelipatan (snap): sudut 15 derajat, skala 0,05, geser 4 px', () => {
+    snapOn = !snapOn;
+    say(snapOn ? 'Snap aktif: sudut 15 derajat, skala 0,05, geser 4 px.' : 'Snap mati.', 'info');
+    syncUI();
+  }, { cls: 'tool-btn', text: 'Snap', pressed: false });
   const btnMulti = ibtn('check-square', 'Pilih banyak layer (ketuk untuk menambah atau mengurangi)', () => {
     multi = !multi;
     say(multi ? 'Mode pilih banyak: ketuk layer di kanvas atau daftar untuk menambah/mengurangi pilihan.' : 'Mode pilih satu.', 'info');
     syncUI();
   }, { cls: 'tool-btn', text: 'Banyak', pressed: false });
-  ws.setTools([...toolBtns.values(), btnMulti]);
+  ws.setTools([...toolBtns.values(), btnSnap, btnMulti]);
 
-  // ---------- Panel Bagian ----------
+  // ---------- Pustaka Aset (dikelompokkan per sprite sheet) ----------
+  // Pustaka adalah sumber bersama proyek: tidak terikat satu model. Menambah bagian ke kanvas hanya
+  // membuat layer di model aktif yang merujuk bagian yang sama (tanpa menyalin gambar).
   let pQuery = '';
   let pCat = ALL_CATEGORIES;
+  let pSheet = ALL_CATEGORIES;
   let pSort: PartSort = 'urut';
+  const collapsed = new Set<string>();
+  let pMulti = false;
+  const pPicked = new Set<string>();
 
   const pCatSel = h(
     'select',
     { 'aria-label': 'Filter kategori bagian' },
     h('option', { value: ALL_CATEGORIES }, 'Semua kategori'),
     ...CATEGORIES.map((c) => h('option', { value: c.id }, c.label)),
+  );
+  const sheetsWithParts = assets.filter((a) => parts.some((p) => p.assetId === a.id));
+  const pSheetSel = h(
+    'select',
+    { 'aria-label': 'Filter sprite sheet' },
+    h('option', { value: ALL_CATEGORIES }, 'Semua sprite sheet'),
+    ...sheetsWithParts.map((a) => h('option', { value: a.id }, a.name)),
   );
   const pSortSel = h(
     'select',
@@ -564,60 +702,179 @@ export const assemblyView: View = async (ctx) => {
     h('option', { value: 'ukuran' }, 'Ukuran terbesar'),
     h('option', { value: 'kategori' }, 'Kategori'),
   );
+  const filterActive = () => pCat !== ALL_CATEGORIES || pSheet !== ALL_CATEGORIES || pSort !== 'urut';
   const pBar = listToolbar({
     placeholder: 'Cari bagian',
     onSearch: (v) => {
       pQuery = v;
       renderParts();
     },
-    filters: [pCatSel, pSortSel],
+    filters: [pSheetSel, pCatSel, pSortSel],
     actions: [ibtn('wand', 'Susun otomatis bagian yang belum ada', autoArrange)],
+  });
+  pSheetSel.addEventListener('change', () => {
+    pSheet = pSheetSel.value;
+    pBar.setFilterActive(filterActive());
+    renderParts();
   });
   pCatSel.addEventListener('change', () => {
     pCat = pCatSel.value;
-    pBar.setFilterActive(pCat !== ALL_CATEGORIES || pSort !== 'urut');
+    pBar.setFilterActive(filterActive());
     renderParts();
   });
   pSortSel.addEventListener('change', () => {
     pSort = pSortSel.value as PartSort;
-    pBar.setFilterActive(pCat !== ALL_CATEGORIES || pSort !== 'urut');
+    pBar.setFilterActive(filterActive());
     renderParts();
   });
   const pCount = h('p', { class: 'list-meta', role: 'status' });
-  const pList = h('div', { class: 'panel-scroll', role: 'list', 'aria-label': 'Daftar bagian' });
+  const pList = h('div', { class: 'panel-scroll', role: 'list', 'aria-label': 'Pustaka aset per sprite sheet' });
 
-  const partsPanel = h('div', { class: 'panel' }, pBar.el, pList);
+  const btnPickMode = tbtnSmall('check-square', 'Pilih banyak', () => {
+    pMulti = !pMulti;
+    if (!pMulti) pPicked.clear();
+    renderParts();
+  });
+  const btnAddPicked = tbtnSmall('plus', 'Tambahkan terpilih', () => {
+    const list = parts.filter((p) => pPicked.has(p.id));
+    if (list.length === 0) return;
+    addParts(list);
+    pPicked.clear();
+    renderParts();
+  });
+  const pTools = h('div', { class: 'row wrap lib-tools' }, btnPickMode, btnAddPicked);
+
+  const modelBarHost = modelBar({
+    ctx,
+    projectId,
+    models: allModels,
+    active: model,
+    beforeChange: () => flush(),
+    onError: (m) => say(m, 'err'),
+  });
+  const modelDetails = h('details', { class: 'model-details' }, h('summary', {}, `Model: ${model.name}`), modelBarHost);
+  const partsPanel = h('div', { class: 'panel' }, modelDetails, pBar.el, pTools, pList);
+
+  /** Seret sebuah bagian dari pustaka ke kanvas (pointer, bekerja di layar sentuh). */
+  function startLibraryDrag(part: Part, ev: PointerEvent) {
+    const handle = ev.currentTarget as HTMLElement;
+    ev.preventDefault();
+    handle.setPointerCapture(ev.pointerId);
+    let ghost: HTMLElement | null = null;
+    const move = (e: PointerEvent) => {
+      if (!ghost) {
+        ghost = h('div', { class: 'drag-ghost' }, part.name);
+        document.body.append(ghost);
+      }
+      ghost.style.left = `${e.clientX}px`;
+      ghost.style.top = `${e.clientY}px`;
+    };
+    const end = (e: PointerEvent) => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', end);
+      handle.removeEventListener('pointercancel', end);
+      ghost?.remove();
+      if (!ghost || e.type === 'pointercancel') return;
+      const rect = stage.canvas.getBoundingClientRect();
+      if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+        addPart(part, vp.screenToWorld({ x: e.clientX - rect.left, y: e.clientY - rect.top }));
+      } else {
+        say('Lepaskan di atas kanvas untuk menambahkan bagian.', 'info');
+      }
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  }
+
+  function partRow(part: Part, n: number, sheetName: string): HTMLElement {
+    const bmp = bitmaps.get(part.assetId);
+    const thumb = h('div', { class: 'thumb tiny' });
+    if (bmp) lazyThumb(thumb, () => partThumbnail(bmp, part, 36), pList);
+    const grip = h(
+      'button',
+      {
+        type: 'button',
+        class: 'ibtn sm grip',
+        'aria-label': `Seret ${part.name} ke kanvas`,
+        title: 'Seret ke kanvas',
+        onpointerdown: (e: PointerEvent) => startLibraryDrag(part, e),
+      },
+      icon('move'),
+    );
+    const lead = pMulti
+      ? h('input', {
+          type: 'checkbox',
+          class: 'pick',
+          'aria-label': `Pilih ${part.name}`,
+          checked: pPicked.has(part.id),
+          onchange: (e: Event) => {
+            if ((e.target as HTMLInputElement).checked) pPicked.add(part.id);
+            else pPicked.delete(part.id);
+          },
+        })
+      : null;
+    return h(
+      'div',
+      { class: `item${n ? ' used' : ''}`, role: 'listitem' },
+      lead,
+      thumb,
+      h(
+        'div',
+        { class: 'main' },
+        h('span', { class: 'name' }, part.name),
+        h('span', { class: 'sub' }, `${categoryLabel(part.category)} · ${sheetName}`),
+      ),
+      n ? h('span', { class: 'chip used-chip', title: 'Dipakai di model aktif' }, `\u00d7${n}`) : null,
+      grip,
+      ibtn('plus', `Tambah ${part.name} ke kanvas`, () => addPart(part), { cls: 'sm' }),
+    );
+  }
 
   function renderParts() {
-    const counts = new Map<string, number>();
-    for (const l of state.layers) counts.set(l.partId, (counts.get(l.partId) ?? 0) + 1);
-    const view = filterSort(parts, { query: pQuery, category: pCat, sort: pSort });
-    pCount.textContent = view.length === parts.length ? `${parts.length} bagian` : `${view.length} dari ${parts.length} bagian`;
-    if (view.length === 0) {
+    const counts = partUsageCount(state);
+    const sorted = filterSort(parts, { query: pQuery, category: pCat, sort: pSort });
+    const groups = groupPartsBySheet(sorted, assets.map((a) => a.id), { assetId: pSheet === ALL_CATEGORIES ? null : pSheet });
+    const total = groups.reduce((n, g) => n + g.parts.length, 0);
+    pCount.textContent = total === parts.length ? `${parts.length} bagian dari ${groups.length} sprite sheet` : `${total} dari ${parts.length} bagian`;
+    btnPickMode.classList.toggle('on', pMulti);
+    btnAddPicked.hidden = !pMulti;
+    if (groups.length === 0) {
       replaceKeepScroll(pList, [pCount, h('p', { class: 'empty-note' }, 'Tidak ada bagian yang cocok dengan pencarian atau filter.')]);
       return;
     }
-    replaceKeepScroll(pList, [
-      pCount,
-      ...view.map((part) => {
-        const bmp = bitmaps.get(part.assetId);
-        const n = counts.get(part.id) ?? 0;
-        const thumb = h('div', { class: 'thumb tiny' });
-        if (bmp) lazyThumb(thumb, () => partThumbnail(bmp, part, 36), pList);
-        return h(
+    const searching = pQuery.trim() !== '' || pCat !== ALL_CATEGORIES;
+    const nodes: Node[] = [pCount];
+    for (const g of groups) {
+      const asset = assets.find((a) => a.id === g.assetId);
+      const name = asset?.name ?? 'Sprite sheet';
+      const open = searching || !collapsed.has(g.assetId);
+      const usedHere = g.parts.filter((p) => counts.has(p.id)).length;
+      nodes.push(
+        h(
           'div',
-          { class: 'item', role: 'listitem' },
-          thumb,
+          { class: 'sheet-group', role: 'group', 'aria-label': name },
           h(
-            'div',
-            { class: 'main' },
-            h('span', { class: 'name' }, part.name),
-            h('span', { class: 'sub' }, `${categoryLabel(part.category)}${n ? ` · di rakitan ×${n}` : ''}`),
+            'button',
+            {
+              type: 'button',
+              class: 'sheet-head',
+              'aria-expanded': String(open),
+              onclick: () => {
+                if (collapsed.has(g.assetId)) collapsed.delete(g.assetId);
+                else collapsed.add(g.assetId);
+                renderParts();
+              },
+            },
+            icon(open ? 'chevron-down' : 'chevron-up', { size: 18 }),
+            h('span', { class: 'name' }, name),
+            h('span', { class: 'sub' }, `${g.parts.length} bagian${usedHere ? ` · ${usedHere} dipakai` : ''}`),
           ),
-          ibtn('plus', `Tambah ${part.name} ke kanvas`, () => addPart(part), { cls: 'sm' }),
-        );
-      }),
-    ]);
+          open ? h('div', { class: 'sheet-body' }, ...g.parts.map((part) => partRow(part, counts.get(part.id) ?? 0, name))) : null,
+        ),
+      );
+    }
+    replaceKeepScroll(pList, nodes);
   }
 
   // ---------- Panel Layer ----------
@@ -947,6 +1204,7 @@ export const assemblyView: View = async (ctx) => {
     btnUndo.disabled = !history.canUndo;
     btnRedo.disabled = !history.canRedo;
     for (const [id, b] of toolBtns) setPressed(b, tool === id);
+    setPressed(btnSnap, snapOn);
     setPressed(btnMulti, multi);
     if (listDirty) {
       listDirty = false;
