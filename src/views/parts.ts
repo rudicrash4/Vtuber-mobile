@@ -1,5 +1,5 @@
 import { icon } from '../icons';
-import { CATEGORIES, categoryLabel } from '../categories';
+import { CATEGORIES, categoryLabel } from '../core/categories';
 import type { View } from '../context';
 import { emptyState, h } from '../dom';
 import { loadSheet, partThumbnail, releaseSheets } from '../sheet';

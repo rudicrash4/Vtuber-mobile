@@ -331,3 +331,11 @@ Label: **confirmed** = diminta pengguna; **rekomendasi teknis**; **asumsi**; **t
 - Penyimpanan di `meta` tanpa migrasi DB — **rekomendasi teknis** / **teruji**.
 - Inferensi tetap di thread utama — **keterbatasan**; Web Worker adalah rencana, belum dibuat.
 - Tidak teruji: Android fisik, MediaPipe asli, FPS nyata di perangkat — **belum diuji**.
+
+## 15. Keputusan Fase 5.1 (0.5.1)
+- Kamera dan model dimulai paralel; pratinjau tidak menunggu model — **confirmed** (diminta) / **teruji** (tes unit + Chromium palsu).
+- Detektor dibagi lewat DetectorManager, hangat 60 dtk setelah lease terakhir — **rekomendasi teknis** / **teruji**.
+- Pose dimuat malas — **confirmed** / **teruji**.
+- Struktur `core/`, `platform/`, `storage/`, UI dengan aturan dependensi — **confirmed** / **teruji** (`architecture.test.ts`).
+- Format `.vtproj`/`.vtavatar` hanya diusulkan (ARCHITECTURE.md bagian 5) — **asumsi**, belum diimplementasikan.
+- Android Native, waktu startup nyata, MediaPipe asli di perangkat — **belum diuji / di luar fase**.

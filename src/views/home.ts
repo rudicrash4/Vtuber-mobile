@@ -1,8 +1,9 @@
+import { webCapabilities } from '../platform/web/capabilities';
 import type { View } from '../context';
 import { icon } from '../icons';
 import { h, formatDate } from '../dom';
 import { getStatus, subscribeStatus } from '../status';
-import { formatBytes } from '../validation';
+import { formatBytes } from '../core/validation';
 
 export const homeView: View = async (ctx) => {
   const currentId = ctx.getCurrentProjectId();
@@ -51,21 +52,14 @@ export const homeView: View = async (ctx) => {
   paintStatus();
   ctx.onLeave(subscribeStatus(paintStatus));
 
-  if (navigator.storage?.estimate) {
-    navigator.storage
-      .estimate()
-      .then((e) => {
-        storageValue.textContent =
-          e.usage !== undefined && e.quota !== undefined
-            ? `${formatBytes(e.usage)} terpakai dari perkiraan kuota ${formatBytes(e.quota)}`
-            : 'Tidak tersedia';
-      })
-      .catch(() => {
-        storageValue.textContent = 'Tidak tersedia';
-      });
-  } else {
-    storageValue.textContent = 'Tidak didukung browser ini';
-  }
+  webCapabilities
+    .storageEstimate()
+    .then((e) => {
+      storageValue.textContent = e ? `${formatBytes(e.usage)} terpakai dari perkiraan kuota ${formatBytes(e.quota)}` : 'Tidak didukung browser ini';
+    })
+    .catch(() => {
+      storageValue.textContent = 'Tidak tersedia';
+    });
 
   return h(
     'div',
@@ -104,6 +98,7 @@ export const homeView: View = async (ctx) => {
         statusItem(true, 'Fase 3: Bone Editor (rig, template, auto-rig, preview gerakan)'),
         statusItem(true, 'Fase 4: Face & Body Tracking (kamera lokal, kalibrasi, avatar mengikuti wajah dan badan)'),
         statusItem(true, 'Fase 5: Animasi dan Physics (preset, ekspresi, mulut, rambut/aksesori bergerak)'),
+        statusItem(true, 'Fase 5.1: UI Animasi ringkas, kamera lebih cepat tampil, arsitektur modular'),
         statusItem(false, 'Animasi, Live Studio, ekspor: belum tersedia'),
       ),
     ),

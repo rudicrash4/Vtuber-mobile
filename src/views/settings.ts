@@ -1,3 +1,4 @@
+import { webCapabilities } from '../platform/web/capabilities';
 import type { View } from '../context';
 import { h } from '../dom';
 import { getStatus, subscribeStatus } from '../status';
@@ -20,11 +21,12 @@ export const settingsView: View = async (ctx) => {
   ctx.onLeave(subscribeStatus(paint));
 
   async function refreshPersisted() {
-    if (!navigator.storage?.persisted) {
+    const persisted = await webCapabilities.storagePersisted();
+    if (persisted === null) {
       persistedValue.textContent = 'Tidak didukung browser ini';
       return;
     }
-    persistedValue.textContent = (await navigator.storage.persisted())
+    persistedValue.textContent = persisted
       ? 'Ya (dilindungi dari pembersihan otomatis)'
       : 'Belum (browser boleh membersihkan saat ruang menipis)';
   }
@@ -36,12 +38,12 @@ export const settingsView: View = async (ctx) => {
       class: 'btn',
       type: 'button',
       onclick: async () => {
-        if (!navigator.storage?.persist) {
+        const granted = await webCapabilities.requestPersistentStorage();
+        if (granted === null) {
           persistMsg.textContent = 'Browser ini tidak mendukung penyimpanan persisten.';
           persistMsg.className = 'msg err';
           return;
         }
-        const granted = await navigator.storage.persist();
         persistMsg.textContent = granted
           ? 'Penyimpanan persisten diaktifkan.'
           : 'Browser tidak memberikan penyimpanan persisten (keputusan browser, bukan kesalahan aplikasi).';

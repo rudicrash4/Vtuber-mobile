@@ -402,3 +402,21 @@ input[type='search'] {
 .anim-bone { display: flex; flex-direction: column; gap: 2px; }
 .row.gap { gap: 8px; flex-wrap: wrap; }
 .card.warn { border-color: var(--warn, #f5b84a); }
+
+/* ---- Fase 5.1: workspace ringkas (Animasi) ---- */
+.ws.compact .tool-group.panels .tool-btn { flex: 0 0 76px; }
+.ws.compact .sheet-head .tabs { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.ws.compact .sheet-head .tabs::-webkit-scrollbar { display: none; }
+.ws.compact .tab { flex: 0 0 auto; padding: 0 14px; }
+.ws.compact .tab svg { display: none; }
+.ws.compact .sheet { box-shadow: none; }
+.ws.compact .side .tabs { overflow-x: auto; scrollbar-width: none; }
+.ws.compact .side .tab { flex: 0 0 auto; padding: 0 14px; }
+.ws.compact .side .tab svg { display: none; }
+.ws-banner {
+  position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px; background: var(--surface); border: 1px solid var(--err); border-radius: 12px; font-size: 13px;
+  pointer-events: auto;
+}
+.ws-banner p { margin: 0; flex: 1 1 auto; min-width: 0; }
+.ws-banner[hidden] { display: none; }

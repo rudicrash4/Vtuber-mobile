@@ -1,5 +1,23 @@
 # Changelog
 
+## [Belum dirilis] — Fase 5.1: UX mobile, startup kamera, arsitektur (0.5.1)
+
+### Diubah
+- **Animasi:** toolbar ringkas (Jeda/Lanjut, Stop, Kamera, Pengaturan); semua panel dalam satu bottom sheet bertab; pratinjau karakter dominan dan selalu pas dengan area tersisa; tinggi panel diingat; HUD lebih sederhana; banner galat kamera dengan Coba lagi.
+- **Startup kamera:** kamera dan model dimulai paralel; pratinjau tampil tanpa menunggu MediaPipe; enumerasi perangkat dan query izin di latar belakang; model pose dimuat malas; kegagalan model setelah kamera menyala menghentikan stream dan menawarkan Coba lagi.
+- **Detektor** dikelola `DetectorManager` tingkat aplikasi (satu instans, lease, hangat 60 dtk antar-halaman).
+- **Arsitektur:** modul dipindah ke `src/core/` (tanpa DOM), `src/platform/` (kontrak `ports.ts` + implementasi web), `src/storage/`; aturan dependensi diuji (`architecture.test.ts`); `viewport` dipecah (gestur ke UI); tipe proyek ke `core/project.ts`.
+
+### Ditambahkan
+- Pengukuran waktu startup (izin, getUserMedia, pratinjau, frame pertama, muat pustaka/model, init detektor, hasil pertama, model badan) di Lacak dan Animasi.
+- Dokumen: `docs/ARCHITECTURE.md`, `PLATFORM-ADAPTERS.md`, `CAMERA-LIFECYCLE.md`, `FASE-5.1.md`.
+
+### Tidak berubah
+- Skema IndexedDB (versi 3) dan kunci penyimpanan; tidak ada migrasi. FPS tracking tidak diklaim meningkat (hanya waktu startup yang dioptimalkan).
+
+### Belum diuji
+- Android fisik, MediaPipe asli, waktu startup nyata.
+
 ## [Belum dirilis] — Fase 5: Animation & Physics (0.5.0)
 
 ### Ditambahkan

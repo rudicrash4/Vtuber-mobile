@@ -1,6 +1,6 @@
 // Pencarian, filter kategori, dan pengurutan daftar (bagian maupun layer). Fungsi murni agar mudah diuji.
 
-import { categoryZ } from './categories';
+import { categoryZ } from './core/categories';
 
 export type PartSort = 'urut' | 'nama' | 'ukuran' | 'kategori';
 

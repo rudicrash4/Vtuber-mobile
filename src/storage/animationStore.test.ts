@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_CUSTOM, newCustomClip, sanitizeClip, sanitizeClips } from './clips';
-import { defaultSettings, sanitizeSettings, settingsKey } from './settings';
-import { loadAnimSettings, loadPresets, saveAnimSettings, savePresets, type MetaStore } from './storage';
+import { MAX_CUSTOM, newCustomClip, sanitizeClip, sanitizeClips } from '../core/animation/clips';
+import { defaultSettings, sanitizeSettings, settingsKey } from '../core/animation/settings';
+import { loadAnimSettings, loadPresets, saveAnimSettings, savePresets, type MetaStore } from './animationStore';
 
 function memStore(): MetaStore & { data: Map<string, unknown>; writes: number } {
   const data = new Map<string, unknown>();
@@ -62,5 +62,17 @@ describe('preset kustom', () => {
     expect(c.waves).toHaveLength(1); expect(c.waves[0]).toMatchObject({ channel: 'roll', shape: 'sine', amp: 1.5, period: 0.2 });
     expect(c.expression).toBeUndefined(); expect(c.mouth).toBeUndefined();
     expect(sanitizeClip(null)).toBeNull(); expect(sanitizeClip({ name: 'tanpa id' })).toBeNull();
+  });
+});
+
+describe('kompatibilitas kunci penyimpanan (data pengguna lama)', () => {
+  it('kunci meta tidak berubah antarversi; mengganti kunci = kehilangan data pengguna', async () => {
+    const { PRESETS_KEY } = await import('../core/animation/settings');
+    const { SETTINGS_KEY } = await import('../core/tracking/settings');
+    const { CALIBRATION_KEY } = await import('../core/tracking/calibration');
+    expect(settingsKey('abc')).toBe('animation.settings.abc');
+    expect(PRESETS_KEY).toBe('animation.presets');
+    expect(SETTINGS_KEY).toBe('tracking.settings');
+    expect(CALIBRATION_KEY).toBe('tracking.calibration');
   });
 });

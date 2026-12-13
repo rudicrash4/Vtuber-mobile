@@ -1,8 +1,11 @@
-// Camera Manager: izin kamera hanya setelah tindakan pengguna, pilihan kamera, dan pembersihan yang pasti.
+// Camera Manager (core): status, galat, dan siklus hidup kamera di atas CameraSource (port platform).
 // Kamera TIDAK pernah dinyalakan otomatis; `start()` hanya dipanggil dari tombol.
+// Tidak ada akses DOM/navigator di sini: implementasi web ada di src/platform/web/camera.ts.
+
+import type { CameraDevice, CameraOpenRequest, CameraSource, PermissionState, StreamLike } from '../../platform/ports';
 
 export type CameraErrorCode = 'unsupported' | 'insecure' | 'denied' | 'not-found' | 'busy' | 'overconstrained' | 'ended' | 'unknown';
-export type PermissionStatus = 'unknown' | 'prompt' | 'granted' | 'denied' | 'unsupported';
+export type PermissionStatus = PermissionState;
 export type CameraStatus = 'mati' | 'meminta' | 'aktif' | 'galat';
 
 export const CAMERA_MESSAGES: Record<CameraErrorCode, string> = {
@@ -26,53 +29,30 @@ export class CameraError extends Error {
   }
 }
 
-export interface CameraRequest {
-  deviceId?: string | null;
-  width: number;
-  height: number;
-  frameRate: number;
-}
-
-export interface CameraEnv {
-  mediaDevices: Pick<MediaDevices, 'getUserMedia' | 'enumerateDevices'> | undefined;
-  permissions?: { query(d: { name: PermissionName }): Promise<{ state: string; onchange: unknown }> };
-  isSecureContext: boolean;
-}
-
-function defaultEnv(): CameraEnv {
-  return {
-    mediaDevices: typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined,
-    permissions: typeof navigator !== 'undefined' ? (navigator.permissions as unknown as CameraEnv['permissions']) : undefined,
-    isSecureContext: typeof window !== 'undefined' ? window.isSecureContext : true,
-  };
-}
-
-export function mapCameraError(e: unknown): CameraError {
-  if (e instanceof CameraError) return e;
-  const name = (e as { name?: string } | null)?.name ?? '';
-  const msg = (e as { message?: string } | null)?.message;
-  if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') return new CameraError('denied');
-  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') return new CameraError('not-found');
-  if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') return new CameraError('busy');
-  if (name === 'OverconstrainedError' || name === 'ConstraintNotSatisfiedError') return new CameraError('overconstrained');
-  return new CameraError('unknown', msg);
-}
+export type CameraRequest = CameraOpenRequest;
 
 type Listener = () => void;
+
+const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 export class CameraManager {
   status: CameraStatus = 'mati';
   permission: PermissionStatus = 'unknown';
-  devices: MediaDeviceInfo[] = [];
+  devices: CameraDevice[] = [];
   deviceId: string | null = null;
   error: CameraError | null = null;
-  stream: MediaStream | null = null;
+  stream: StreamLike | null = null;
   private listeners = new Set<Listener>();
-  private env: CameraEnv;
-  private starting = false;
+  private source: CameraSource;
+  /** generasi permintaan: stop()/start() baru membatalkan permintaan yang masih menunggu */
+  private gen = 0;
+  /** lama (ms) pemanggilan getUserMedia terakhir; mencakup waktu pengguna menjawab dialog izin bila izin belum diberikan */
+  lastOpenMs = 0;
+  /** lama (ms) permissions.query terakhir */
+  lastPermissionQueryMs = 0;
 
-  constructor(env?: CameraEnv) {
-    this.env = env ?? defaultEnv();
+  constructor(source: CameraSource) {
+    this.source = source;
   }
 
   onChange(fn: Listener): () => void {
@@ -84,7 +64,7 @@ export class CameraManager {
   }
 
   get supported(): boolean {
-    return !!this.env.mediaDevices?.getUserMedia;
+    return this.source.supported;
   }
 
   get active(): boolean {
@@ -93,24 +73,16 @@ export class CameraManager {
 
   /** Membaca status izin tanpa memicu dialog izin. */
   async refreshPermission(): Promise<PermissionStatus> {
-    if (!this.supported) {
-      this.permission = 'unsupported';
-    } else if (this.env.permissions) {
-      try {
-        const s = await this.env.permissions.query({ name: 'camera' as PermissionName });
-        this.permission = s.state === 'granted' || s.state === 'denied' || s.state === 'prompt' ? s.state : 'unknown';
-      } catch {
-        this.permission = 'unknown'; // beberapa browser tidak mendukung query kamera
-      }
-    }
+    const t0 = now();
+    this.permission = this.supported ? await this.source.queryPermission().catch((): PermissionState => 'unknown') : 'unsupported';
+    this.lastPermissionQueryMs = Math.round(now() - t0);
     this.emit();
     return this.permission;
   }
 
-  async listDevices(): Promise<MediaDeviceInfo[]> {
+  async listDevices(): Promise<CameraDevice[]> {
     try {
-      const all = (await this.env.mediaDevices?.enumerateDevices()) ?? [];
-      this.devices = all.filter((d) => d.kind === 'videoinput');
+      this.devices = await this.source.listDevices();
     } catch {
       this.devices = [];
     }
@@ -122,57 +94,41 @@ export class CameraManager {
    * Membuka kamera. Harus dipanggil dari tindakan pengguna. Kamera depan (facingMode user) diutamakan
    * bila `deviceId` tidak diberikan.
    */
-  async start(req: CameraRequest): Promise<MediaStream> {
-    if (this.starting) throw new CameraError('busy', 'permintaan sebelumnya masih berjalan');
+  async start(req: CameraRequest): Promise<StreamLike> {
     if (!this.supported) {
-      this.fail(new CameraError(this.env.isSecureContext ? 'unsupported' : 'insecure'));
+      this.fail(new CameraError(this.source.secure ? 'unsupported' : 'insecure'));
       throw this.error!;
     }
-    this.stop(); // memastikan tidak ada stream lama yang tertinggal
-    this.starting = true;
+    this.stop(); // memastikan tidak ada stream lama; juga membatalkan permintaan lama yang masih menunggu
+    const gen = ++this.gen;
     this.status = 'meminta';
     this.error = null;
     this.emit();
+    const t0 = now();
     try {
-      const stream = await this.open(req);
+      const stream = await this.source.open(req);
+      this.lastOpenMs = Math.round(now() - t0);
+      if (gen !== this.gen) {
+        // dibatalkan (stop/start baru) saat menunggu: stream yang terlambat tidak boleh tertinggal menyala
+        for (const t of stream.getTracks()) t.stop();
+        throw new CameraError('ended', 'permintaan dibatalkan');
+      }
       this.stream = stream;
       this.status = 'aktif';
       this.permission = 'granted';
       const track = stream.getVideoTracks()[0];
       this.deviceId = track?.getSettings?.().deviceId ?? req.deviceId ?? null;
       track?.addEventListener('ended', this.onEnded);
-      await this.listDevices(); // label perangkat baru tersedia setelah izin
+      void this.listDevices(); // di latar belakang: pratinjau tidak menunggu enumerasi perangkat
       this.emit();
       return stream;
     } catch (e) {
-      const err = mapCameraError(e);
+      const err = e instanceof CameraError ? e : new CameraError('unknown', (e as Error)?.message);
+      if (gen !== this.gen) throw err; // dibatalkan: jangan ubah status (stop() sudah menanganinya)
       if (err.code === 'denied') this.permission = 'denied';
       this.fail(err);
       throw err;
-    } finally {
-      this.starting = false;
     }
-  }
-
-  private async open(req: CameraRequest): Promise<MediaStream> {
-    const md = this.env.mediaDevices!;
-    const base = { width: { ideal: req.width }, height: { ideal: req.height }, frameRate: { ideal: req.frameRate, max: Math.max(req.frameRate, 30) } };
-    const tries: MediaStreamConstraints[] = [];
-    if (req.deviceId) tries.push({ audio: false, video: { ...base, deviceId: { exact: req.deviceId } } });
-    tries.push({ audio: false, video: { ...base, facingMode: 'user' } });
-    tries.push({ audio: false, video: true });
-    let last: unknown;
-    for (const c of tries) {
-      try {
-        return await md.getUserMedia(c);
-      } catch (e) {
-        last = e;
-        const code = mapCameraError(e).code;
-        // hanya kegagalan konfigurasi yang layak dicoba ulang dengan batasan lebih longgar
-        if (code !== 'overconstrained' && code !== 'not-found') throw e;
-      }
-    }
-    throw last;
   }
 
   private onEnded = (): void => {
@@ -199,6 +155,7 @@ export class CameraManager {
 
   /** Menghentikan semua track (lampu kamera padam). Aman dipanggil berulang. */
   stop(): void {
+    this.gen++;
     this.releaseStream();
     if (this.status === 'aktif' || this.status === 'meminta') this.status = 'mati';
     this.emit();

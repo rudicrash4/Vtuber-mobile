@@ -1,29 +1,32 @@
 // Lacak (Fase 4): workspace uji tracking wajah dan badan. Avatar memakai layer, sprite, dan rig
 // proyek yang sama dengan Rakit/Tulang; tracking hanya menghasilkan pose sementara (runtime).
 
-import { transformOf } from '../assemblyOps';
-import { categoryLabel } from '../categories';
+import { transformOf } from '../core/assemblyOps';
+import { categoryLabel } from '../core/categories';
 import { createStage } from '../canvasKit';
 import type { View } from '../context';
 import { emptyState, h } from '../dom';
-import { layerBounds, unionRects, type Rect } from '../geometry';
+import { layerBounds, unionRects, type Rect } from '../core/geometry';
 import { ibtn, panelTitle, setPressed, tbtn } from '../ui';
 import { icon, type IconName } from '../icons';
-import type { Layer, Part } from '../model';
-import { pruneBindings, type RigState } from '../rig';
+import type { Layer, Part } from '../core/model';
+import { pruneBindings, type RigState } from '../core/rig';
 import { loadSheet, releaseSheets } from '../sheet';
-import { assetStatus, prefetchAll, type AssetStatus } from '../tracking/assets';
-import { CameraManager } from '../tracking/camera';
-import { STEPS, isCalibrated, type Calibration } from '../tracking/calibration';
-import { TrackingEngine } from '../tracking/engine';
-import { mediapipeLoader } from '../tracking/mediapipe';
-import { resolveMouthMap, type LayerInfo } from '../tracking/mapper';
-import { AnimationEngine } from '../animation/engine';
-import { AvatarRuntime } from '../animation/runtime';
-import { FrameScheduler, browserSchedEnv } from '../animation/scheduler';
-import { ANIM_PROFILES } from '../animation/settings';
-import { loadAnimSettings, loadPresets } from '../animation/storage';
-import { TrackingPipeline, type PipelineState } from '../tracking/pipeline';
+import { assetStatus, prefetchAll, type AssetStatus } from '../platform/web/assets';
+import { CameraManager } from '../core/tracking/camera';
+import { STEPS, isCalibrated, type Calibration } from '../core/tracking/calibration';
+import { TrackingEngine } from '../core/tracking/engine';
+import { appDetectors } from '../platform/web/detectors';
+import { describeTimings } from '../core/tracking/timings';
+import { resolveMouthMap, type LayerInfo } from '../core/tracking/mapper';
+import { AnimationEngine } from '../core/animation/engine';
+import { AvatarRuntime } from '../core/animation/runtime';
+import { FrameScheduler } from '../core/animation/scheduler';
+import { browserSchedEnv, browserEngineEnv } from '../platform/web/env';
+import { WebCameraSource } from '../platform/web/camera';
+import { ANIM_PROFILES } from '../core/animation/settings';
+import { loadAnimSettings, loadPresets } from '../storage/animationStore';
+import { TrackingPipeline, type PipelineState } from '../core/tracking/pipeline';
 import {
   MODE_SMOOTHING,
   PART_KEYS,
@@ -33,10 +36,10 @@ import {
   type PartKey,
   type ProfileId,
   type TrackingSettings,
-} from '../tracking/settings';
-import { loadCalibration, loadSettings, resetCalibration, saveCalibration, saveSettings } from '../tracking/storage';
-import { EXPRESSIONS, EXPRESSION_LABELS, MOUTH_LABELS, MOUTH_SHAPES, type Expression } from '../tracking/types';
-import { Viewport } from '../viewport';
+} from '../core/tracking/settings';
+import { loadCalibration, loadSettings, resetCalibration, saveCalibration, saveSettings } from '../storage/trackingStore';
+import { EXPRESSIONS, EXPRESSION_LABELS, MOUTH_LABELS, MOUTH_SHAPES, type Expression } from '../core/tracking/types';
+import { Viewport } from '../core/viewport';
 import { createWorkspace } from '../workspace';
 
 const PRIVACY = [
@@ -57,8 +60,7 @@ const PERM_LABEL: Record<string, string> = {
 const CAM_LABEL: Record<string, string> = { mati: 'Mati', meminta: 'Meminta izin...', aktif: 'Aktif', galat: 'Galat' };
 const ENGINE_LABEL: Record<string, string> = {
   berhenti: 'Berhenti',
-  'memuat-model': 'Memuat model...',
-  'meminta-kamera': 'Meminta izin kamera...',
+  memulai: 'Menyiapkan kamera dan model...',
   berjalan: 'Berjalan',
   galat: 'Galat',
 };
@@ -109,8 +111,8 @@ export const trackingView: View = async (ctx) => {
 
   // video pemrosesan: dirender (opacity 0) agar dekode/callback frame tetap berjalan di semua browser
   const procVideo = h('video', { class: 'trk-proc', playsinline: true, muted: true, 'aria-hidden': 'true', tabindex: '-1' });
-  const camera = new CameraManager();
-  const engine = new TrackingEngine(camera, pipeline, procVideo, mediapipeLoader);
+  const camera = new CameraManager(new WebCameraSource());
+  const engine = new TrackingEngine(camera, pipeline, procVideo, appDetectors, browserEngineEnv());
   engine.externalSettle = true; // scheduler avatar (Fase 5) yang mengembalikan pipeline ke netral
 
   // ---------- simpan otomatis (pengaturan) ----------
@@ -236,8 +238,8 @@ export const trackingView: View = async (ctx) => {
 
     const err = engine.error ?? (camera.error && engine.state !== 'berhenti' ? { kind: 'camera', message: camera.error.message } : null);
     errorBox.hidden = !err;
-    errorBox.replaceChildren(...(err ? [h('p', {}, err.message)] : []));
-    noticeBox.textContent = engine.notice || (engine.state === 'memuat-model' || engine.state === 'meminta-kamera' ? engine.progressText + (engine.progress !== undefined ? ` ${Math.round(engine.progress * 100)}%` : '') : '');
+    errorBox.replaceChildren(...(err ? [h('p', {}, err.message), ...(engine.state === 'galat' ? [tbtn('sync', 'Coba lagi', () => void toggleTracking())] : [])] : []));
+    noticeBox.textContent = engine.notice || (engine.state === 'memulai' || engine.poseLoading ? engine.progressText + (engine.progress !== undefined ? ` ${Math.round(engine.progress * 100)}%` : '') : '');
 
     profileNote.textContent = `${PROFILES[settings.profile].description} Sasaran ${PROFILES[settings.profile].targetFps} FPS (sasaran, bukan jaminan).`;
   }
@@ -259,6 +261,7 @@ export const trackingView: View = async (ctx) => {
       row('FPS (terukur)', engine.state === 'berjalan' ? `${engine.stats.fps}` : '-'),
       row('Waktu deteksi', engine.state === 'berjalan' ? `${engine.stats.inferMs} ms` : '-'),
       row('Mesin', engine.stats.delegate ? (engine.stats.delegate === 'GPU' ? 'GPU' : 'CPU (lebih lambat)') : '-'),
+      ...(engine.state === 'berjalan' || engine.timings.previewMs !== undefined ? [panelTitle('Waktu startup'), ...describeTimings(engine.timings).map((r) => row(r.label, r.value))] : []),
     );
     renderHud(st);
   }
@@ -345,7 +348,7 @@ export const trackingView: View = async (ctx) => {
   camera.onChange(() => refreshStatus());
 
   function syncPreviewStream() {
-    const s = camera.stream;
+    const s = camera.stream as unknown as MediaStream | null; // implementasi web: StreamLike adalah MediaStream
     for (const v of [previewVideo, calVideo]) {
       if (v.srcObject !== s) {
         v.srcObject = s;
@@ -421,7 +424,7 @@ export const trackingView: View = async (ctx) => {
       engine.stop();
       return;
     }
-    await camera.refreshPermission();
+    void camera.refreshPermission(); // tidak ditunggu: getUserMedia dimulai segera
     await engine.start();
   }
 

@@ -1,14 +1,14 @@
-import { autoRig, bindByCategory, type AutoLayer } from '../autoRig';
-import { transformOf } from '../assemblyOps';
-import { CATEGORIES, categoryLabel } from '../categories';
+import { autoRig, bindByCategory, type AutoLayer } from '../core/autoRig';
+import { transformOf } from '../core/assemblyOps';
+import { CATEGORIES, categoryLabel } from '../core/categories';
 import { createStage } from '../canvasKit';
 import type { View } from '../context';
 import { emptyState, h } from '../dom';
-import { layerBounds, unionRects, type Point, type Rect } from '../geometry';
-import { History } from '../history';
+import { layerBounds, unionRects, type Point, type Rect } from '../core/geometry';
+import { History } from '../core/history';
 import { icon, type IconName } from '../icons';
 import { ALL_CATEGORIES, matchesQuery } from '../listing';
-import type { Layer, Part } from '../model';
+import type { Layer, Part } from '../core/model';
 import {
   BONE_ROLES,
   DEG,
@@ -38,11 +38,12 @@ import {
   type BoneWorld,
   type Pose,
   type RigState,
-} from '../rig';
-import { DEFAULT_FRAME, TEMPLATES, templateById, type Frame } from '../rigTemplates';
+} from '../core/rig';
+import { DEFAULT_FRAME, TEMPLATES, templateById, type Frame } from '../core/rigTemplates';
 import { loadSheet, partThumbnail, releaseSheets } from '../sheet';
 import { ibtn, lazyThumb, listToolbar, numberField, panelTitle, replaceKeepScroll, setPressed, tbtn } from '../ui';
-import { Viewport, attachGestures } from '../viewport';
+import { Viewport } from '../core/viewport';
+import { attachGestures } from '../gestures';
 import { createWorkspace } from '../workspace';
 
 type Tool = 'pilih' | 'tambah' | 'pose';

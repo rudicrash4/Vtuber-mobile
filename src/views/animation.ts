@@ -1,32 +1,36 @@
 // Animasi & Physics (Fase 5): workspace #/animasi. Memakai sprite, rakitan, dan rig proyek yang sama dengan
 // Rakit/Tulang/Lacak. Avatar digerakkan oleh AvatarRuntime (animasi + physics + tracking opsional).
 
-import { transformOf } from '../assemblyOps';
+import { transformOf } from '../core/assemblyOps';
 import { createStage } from '../canvasKit';
 import type { View } from '../context';
 import { emptyState, h } from '../dom';
-import { layerBounds, unionRects, type Rect } from '../geometry';
+import { layerBounds, unionRects, type Rect } from '../core/geometry';
+import { icon } from '../icons';
+import { describeTimings } from '../core/tracking/timings';
 import { ibtn, panelTitle, setPressed, tbtn } from '../ui';
-import type { Layer, Part } from '../model';
-import { pruneBindings, ROLE_LABELS, type RigState } from '../rig';
+import type { Layer, Part } from '../core/model';
+import { pruneBindings, ROLE_LABELS, type RigState } from '../core/rig';
 import { loadSheet, releaseSheets } from '../sheet';
-import { newCustomClip, MAX_CUSTOM, MAX_WAVES } from '../animation/clips';
-import { AnimationEngine } from '../animation/engine';
-import { hasExpressionSprite } from '../animation/blend';
-import { eligibleBones, isBoneEnabled } from '../animation/physics';
-import { AvatarRuntime, physicsParams } from '../animation/runtime';
-import { FrameScheduler, browserSchedEnv } from '../animation/scheduler';
-import { ANIM_PROFILES, type AnimSettings } from '../animation/settings';
-import { loadAnimSettings, loadPresets, saveAnimSettings, savePresets } from '../animation/storage';
-import { ANIM_CHANNELS, CHANNEL_LABELS, type Clip, type Wave } from '../animation/types';
-import { CameraManager } from '../tracking/camera';
-import { TrackingEngine } from '../tracking/engine';
-import { mediapipeLoader } from '../tracking/mediapipe';
-import type { LayerInfo } from '../tracking/mapper';
-import { TrackingPipeline } from '../tracking/pipeline';
-import { loadCalibration, loadSettings } from '../tracking/storage';
-import { EXPRESSIONS, EXPRESSION_LABELS, MOUTH_LABELS, MOUTH_SHAPES, type Expression, type MouthShape } from '../tracking/types';
-import { Viewport } from '../viewport';
+import { newCustomClip, MAX_CUSTOM, MAX_WAVES } from '../core/animation/clips';
+import { AnimationEngine } from '../core/animation/engine';
+import { hasExpressionSprite } from '../core/animation/blend';
+import { eligibleBones, isBoneEnabled } from '../core/animation/physics';
+import { AvatarRuntime, physicsParams } from '../core/animation/runtime';
+import { FrameScheduler } from '../core/animation/scheduler';
+import { browserSchedEnv, browserEngineEnv } from '../platform/web/env';
+import { WebCameraSource } from '../platform/web/camera';
+import { ANIM_PROFILES, type AnimSettings } from '../core/animation/settings';
+import { loadAnimSettings, loadPresets, saveAnimSettings, savePresets } from '../storage/animationStore';
+import { ANIM_CHANNELS, CHANNEL_LABELS, type Clip, type Wave } from '../core/animation/types';
+import { CameraManager } from '../core/tracking/camera';
+import { TrackingEngine } from '../core/tracking/engine';
+import { appDetectors } from '../platform/web/detectors';
+import type { LayerInfo } from '../core/tracking/mapper';
+import { TrackingPipeline } from '../core/tracking/pipeline';
+import { loadCalibration, loadSettings } from '../storage/trackingStore';
+import { EXPRESSIONS, EXPRESSION_LABELS, MOUTH_LABELS, MOUTH_SHAPES, type Expression, type MouthShape } from '../core/tracking/types';
+import { Viewport } from '../core/viewport';
 import { createWorkspace } from '../workspace';
 import { check, pct, sec, seg, selectField, slider, statRow } from './controls';
 
@@ -81,7 +85,8 @@ export const animationView: View = async (ctx) => {
   const calibration = await loadCalibration(ctx.store);
   const pipeline = new TrackingPipeline(trackSettings, calibration);
 
-  const ws = createWorkspace({ title: `Animasi: ${project.name}`, backHref: '#/tulang', backLabel: 'Kembali ke Bone Editor' });
+  const ws = createWorkspace({
+    compactPanels: true, title: `Animasi: ${project.name}`, backHref: '#/tulang', backLabel: 'Kembali ke Bone Editor' });
   ws.setSave('saved');
   const say = (t: string, k: 'ok' | 'err' | 'info' = 'info') => ws.toast(t, k);
 
@@ -123,15 +128,16 @@ export const animationView: View = async (ctx) => {
       }
     },
     (w, hh) => fitView(w, hh),
-    (w, hh, pw, ph) => vp.panBy((w - pw) / 2, (hh - ph) / 2),
+    // pratinjau tanpa gestur pan/zoom: selalu pas dengan area yang tersisa saat panel dibuka/ditutup
+    (w, hh) => fitView(w, hh),
     vp,
   );
   const procVideo = h('video', { class: 'trk-proc', playsinline: true, muted: true, 'aria-hidden': 'true', tabindex: '-1' });
   ws.canvasHost.append(stage.wrap, procVideo);
 
   // ---------- runtime: animasi + physics (+ tracking opsional) ----------
-  const camera = new CameraManager();
-  const track = new TrackingEngine(camera, pipeline, procVideo, mediapipeLoader);
+  const camera = new CameraManager(new WebCameraSource());
+  const track = new TrackingEngine(camera, pipeline, procVideo, appDetectors, browserEngineEnv());
   track.externalSettle = true;
   const anim = new AnimationEngine();
   anim.setCustom(customClips);
@@ -444,6 +450,7 @@ export const animationView: View = async (ctx) => {
       statRow('Waktu frame', m.frameMs ? `${m.frameMs.toFixed(1)} ms` : '-'),
       statRow('Tracking wajah', on ? (runtime.state.faceLive ? 'Terdeteksi' : 'Hilang/mencari') : 'Nonaktif'),
       statRow('Tracking badan', on ? (runtime.state.bodyLive ? 'Terdeteksi' : 'Hilang/mencari') : 'Nonaktif'),
+      ...(track.timings.previewMs !== undefined ? [panelTitle('Waktu startup kamera'), ...describeTimings(track.timings).map((r) => statRow(r.label, r.value))] : []),
     );
     const err = track.error;
     camErr.hidden = !err;
@@ -452,14 +459,21 @@ export const animationView: View = async (ctx) => {
 
   // ---------- HUD ----------
   const hud = h('div', { class: 'trk-hud', role: 'status', 'aria-live': 'polite' });
-  ws.setCanvasOverlay([hud]);
+  const banner = h('div', { class: 'ws-banner', role: 'alert', hidden: true });
+  function renderBanner() {
+    const err = track.state === 'galat' ? track.error : null;
+    banner.hidden = !err;
+    put(banner, ...(err ? [h('p', {}, err.message), ibtn('sync', 'Coba lagi', () => void track.start(), { cls: 'tool-btn', text: 'Coba lagi' }), ibtn('x', 'Tutup pesan', () => { track.dismissError(); }, { cls: 'tool-btn', text: 'Tutup' })] : []));
+  }
+  ws.setCanvasOverlay([hud, banner]);
   let lastUi = 0;
   function renderHud() {
     const s = runtime.state;
     put(hud, 
-      h('span', { class: `trk-chip${anim.isPaused ? ' warn' : ' ok'}` }, anim.isPaused ? 'Animasi dijeda' : 'Animasi aktif'),
+      anim.isPaused ? h('span', { class: 'trk-chip warn' }, 'Animasi dijeda') : null,
       track.state === 'berjalan' ? h('span', { class: `trk-chip${s.faceLive ? ' ok' : ' warn'}` }, s.faceLive ? 'Terlacak' : 'Tracking hilang') : null,
-      h('span', { class: 'trk-chip' }, `${EXPRESSION_LABELS[s.expression]} (${SOURCE_LABEL[s.expressionSource]})`),
+      // ekspresi hanya ditampilkan bila bukan netral (HUD tetap sederhana)
+      s.expression !== 'netral' ? h('span', { class: 'trk-chip' }, `${EXPRESSION_LABELS[s.expression]} (${SOURCE_LABEL[s.expressionSource]})`) : null,
     );
   }
   function onFrameUi() {
@@ -474,7 +488,7 @@ export const animationView: View = async (ctx) => {
       if (box) put(box, statRow('Ekspresi aktif', `${EXPRESSION_LABELS[runtime.state.expression]} (${SOURCE_LABEL[runtime.state.expressionSource]})`), statRow('Bentuk mulut', MOUTH_LABELS[runtime.state.mouth]));
     }
   }
-  track.onState(() => { syncTools(); if (ws.isPanelVisible('performa')) refreshPerf(); renderHud(); if (track.state === 'galat' && track.error) say(track.error.message, 'err'); });
+  track.onState(() => { syncTools(); renderBanner(); if (ws.isPanelVisible('performa')) refreshPerf(); renderHud(); if (track.state === 'galat' && track.error) say(track.error.message, 'err'); });
 
   // ---------- toolbar ----------
   const btnPause = ibtn('pause', 'Jeda animasi', () => { if (anim.isPaused) anim.resume(); else anim.pause(); runtime.wake(); syncTools(); refreshStatuses(); }, { cls: 'tool-btn', text: 'Jeda' });
@@ -486,6 +500,7 @@ export const animationView: View = async (ctx) => {
     btnPause.title = btnPause.getAttribute('aria-label') ?? '';
     const t = btnPause.querySelector('.ibtn-text');
     if (t) t.textContent = paused ? 'Lanjut' : 'Jeda';
+    btnPause.querySelector('svg')?.replaceWith(icon(paused ? 'play' : 'pause'));
     setPressed(btnPause, paused);
     const on = track.state === 'berjalan' || track.busy;
     btnCam.setAttribute('aria-label', on ? 'Berhenti tracking kamera' : 'Mulai tracking kamera');
@@ -532,6 +547,5 @@ export const animationView: View = async (ctx) => {
   renderHud();
   syncTools();
   sched.wake();
-  ws.openPanel('preset');
   return ws.el;
 };

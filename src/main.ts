@@ -1,7 +1,7 @@
 import './style.css';
 import { registerSW } from 'virtual:pwa-register';
 import type { AppContext, Route } from './context';
-import { Store } from './db';
+import { Store } from './storage/db';
 import { h } from './dom';
 import { createRouter } from './router';
 import { getStatus, setStatus, subscribeStatus } from './status';

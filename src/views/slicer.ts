@@ -1,7 +1,7 @@
-import { CATEGORIES, DEFAULT_CATEGORY, categoryLabel } from '../categories';
+import { CATEGORIES, DEFAULT_CATEGORY, categoryLabel } from '../core/categories';
 import { createStage } from '../canvasKit';
 import type { View } from '../context';
-import { MAX_PARTS_PER_ASSET } from '../db';
+import { MAX_PARTS_PER_ASSET } from '../storage/db';
 import { emptyState, h } from '../dom';
 import {
   clampRect,
@@ -14,15 +14,16 @@ import {
   type Corner,
   type Point,
   type Rect,
-} from '../geometry';
-import { History } from '../history';
+} from '../core/geometry';
+import { History } from '../core/history';
 import type { IconName } from '../icons';
 import { ALL_CATEGORIES, filterSort, type PartSort } from '../listing';
-import type { Part } from '../model';
+import type { Part } from '../core/model';
 import { checkerPattern, loadSheet, makeBandReader, partThumbnail, readRegion, releaseSheets } from '../sheet';
-import { DEFAULT_SLICE_OPTIONS, defaultPartName, detectPartsStreaming, opaqueBounds } from '../slicing';
+import { DEFAULT_SLICE_OPTIONS, defaultPartName, detectPartsStreaming, opaqueBounds } from '../core/slicing';
 import { ibtn, lazyThumb, listToolbar, panelTitle, replaceKeepScroll, setPressed, tbtn } from '../ui';
-import { Viewport, attachGestures } from '../viewport';
+import { Viewport } from '../core/viewport';
+import { attachGestures } from '../gestures';
 import { createWorkspace } from '../workspace';
 
 type Draft = Pick<Part, 'id' | 'name' | 'category' | 'x' | 'y' | 'w' | 'h'>;
