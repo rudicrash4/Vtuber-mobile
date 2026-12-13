@@ -58,7 +58,8 @@ export const animationView: View = async (ctx) => {
     return page(emptyState('Belum ada proyek aktif', 'Pilih atau buat proyek terlebih dahulu.', h('a', { class: 'btn primary', href: '#/proyek' }, 'Ke halaman Proyek')));
   }
   const parts = await ctx.store.listParts(projectId);
-  const assembly = await ctx.store.getAssembly(projectId);
+  const model = await ctx.store.getActiveModel(projectId);
+  const assembly = await ctx.store.getAssembly(model.id);
   const partById = new Map<string, Part>(parts.map((p) => [p.id, p]));
   const layers: Layer[] = (assembly?.layers ?? []).filter((l) => partById.has(l.partId));
   if (layers.length === 0) {
@@ -70,7 +71,7 @@ export const animationView: View = async (ctx) => {
   ctx.onLeave(() => releaseSheets());
 
   const layerIds = new Set(layers.map((l) => l.id));
-  const savedRig = await ctx.store.getRig(projectId);
+  const savedRig = await ctx.store.getRig(model.id);
   const rig: RigState = { bones: savedRig?.bones ?? [], bindings: pruneBindings(savedRig?.bindings ?? [], layerIds) };
   const hasRig = rig.bones.length > 0;
   const infos: LayerInfo[] = layers.map((l) => {

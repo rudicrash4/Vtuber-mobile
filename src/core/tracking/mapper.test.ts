@@ -205,12 +205,11 @@ describe('applyRuntime (non-destruktif)', () => {
     expect(out.map((l) => [l.x, l.y, l.rotation])).toEqual(ls.map((l) => [l.x, l.y, l.rotation]));
   });
 
-  it('offset kepala menggeser layer terikat pada head dan keturunannya saja', () => {
+  it('translasi kepala dipasang pada akar rantai: kepala dan badan bergerak bersama (tidak terlepas)', () => {
     const out = applyRuntime(layers(), rig(), run({ headX: 1 }));
     const get = (id: string) => out.find((l) => l.id === id)!;
     expect(get('L-head').x).toBeGreaterThan(0);
-    expect(get('L-eyeL').x).toBeGreaterThan(-30);
-    expect(get('L-chest').x).toBeCloseTo(0, 6);
+    expect(get('L-chest').x).toBeGreaterThan(0); // badan ikut bergeser (tidak tertinggal)
     expect(get('L-free').x).toBe(500);
   });
 
