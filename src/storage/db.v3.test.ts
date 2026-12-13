@@ -5,6 +5,9 @@ import { DB_VERSION, Store } from './db';
 import { newLayerFromPart, type Assembly, type Part } from '../core/model';
 import { makeBone, type Rig } from '../core/rig';
 
+/** Id model aktif sebuah proyek (Fase 6: rakitan dan rig disimpan per model). */
+const mid = async (s: Store, projectId: string) => (await s.getActiveModel(projectId)).id;
+
 let counter = 0;
 let store: Store;
 
@@ -29,7 +32,7 @@ async function projectWithLayers(layerIds: string[]) {
     groups: [],
     updatedAt: 1,
   };
-  await store.saveAssembly(asm);
+  await store.saveAssembly(await mid(store, project.id), asm);
   return project;
 }
 
@@ -47,7 +50,7 @@ const rigOf = (projectId: string, over: Partial<Rig> = {}): Rig => ({
 
 describe('migrasi v2 ke v3', () => {
   it('mempertahankan data v2 dan menambah store rigs', async () => {
-    expect(DB_VERSION).toBe(3);
+    expect(DB_VERSION).toBe(4);
     const name = `migrasi-v3-${counter}`;
     const v2 = await openDB(name, 2, {
       upgrade(db) {
@@ -67,18 +70,20 @@ describe('migrasi v2 ke v3', () => {
 
     const migrated = await Store.open(name);
     expect((await migrated.getProject('p1'))?.name).toBe('Lama');
-    expect((await migrated.getAssembly('p1'))?.projectId).toBe('p1');
-    expect(await migrated.getRig('p1')).toBeUndefined();
-    await migrated.saveRig(rigOf('p1', { bindings: [] }));
-    expect((await migrated.getRig('p1'))?.bones).toHaveLength(2);
+    const m = await migrated.getActiveModel('p1'); // proyek lama -> "Model 1" berisi rakitan lama
+    expect(m.name).toBe('Model 1');
+    expect((await migrated.getAssembly(m.id))?.projectId).toBe('p1');
+    expect(await migrated.getRig(m.id)).toBeUndefined();
+    await migrated.saveRig(m.id, rigOf('p1', { bindings: [] }));
+    expect((await migrated.getRig(m.id))?.bones).toHaveLength(2);
   });
 });
 
 describe('rig', () => {
   it('menyimpan dan memuat kembali rig (pemulihan setelah reload)', async () => {
     const project = await projectWithLayers(['l1']);
-    await store.saveRig(rigOf(project.id, { template: 'tubuh-penuh' }));
-    const loaded = await store.getRig(project.id);
+    await store.saveRig(await mid(store, project.id), rigOf(project.id, { template: 'tubuh-penuh' }));
+    const loaded = await store.getRig(await mid(store, project.id));
     expect(loaded?.template).toBe('tubuh-penuh');
     expect(loaded?.bones.map((b) => b.id)).toEqual(['root', 'head']);
     expect(loaded?.bones[1].parentId).toBe('root');
@@ -88,18 +93,19 @@ describe('rig', () => {
 
   it('menimpa rig sebelumnya dengan versi baru', async () => {
     const project = await projectWithLayers(['l1']);
-    await store.saveRig(rigOf(project.id));
-    await store.saveRig(rigOf(project.id, { bones: [makeBone({ id: 'solo', name: 'Solo' })], bindings: [] }));
-    expect((await store.getRig(project.id))?.bones.map((b) => b.id)).toEqual(['solo']);
+    await store.saveRig(await mid(store, project.id), rigOf(project.id));
+    await store.saveRig(await mid(store, project.id), rigOf(project.id, { bones: [makeBone({ id: 'solo', name: 'Solo' })], bindings: [] }));
+    expect((await store.getRig(await mid(store, project.id)))?.bones.map((b) => b.id)).toEqual(['solo']);
   });
 
   it('menolak rig dengan induk hilang, siklus, atau ikatan ke bone yang tidak ada', async () => {
     const project = await projectWithLayers(['l1']);
     await expect(
-      store.saveRig(rigOf(project.id, { bones: [makeBone({ id: 'a', name: 'A', parentId: 'hilang' })], bindings: [] })),
+      store.saveRig(await mid(store, project.id), rigOf(project.id, { bones: [makeBone({ id: 'a', name: 'A', parentId: 'hilang' })], bindings: [] })),
     ).rejects.toThrow('Induk');
     await expect(
       store.saveRig(
+        await mid(store, project.id),
         rigOf(project.id, {
           bones: [makeBone({ id: 'a', name: 'A', parentId: 'b' }), makeBone({ id: 'b', name: 'B', parentId: 'a' })],
           bindings: [],
@@ -107,18 +113,19 @@ describe('rig', () => {
       ),
     ).rejects.toThrow('siklus');
     await expect(
-      store.saveRig(rigOf(project.id, { bindings: [{ layerId: 'l1', boneId: 'tidak-ada' }] })),
+      store.saveRig(await mid(store, project.id), rigOf(project.id, { bindings: [{ layerId: 'l1', boneId: 'tidak-ada' }] })),
     ).rejects.toThrow();
-    expect(await store.getRig(project.id)).toBeUndefined(); // tidak ada yang tersimpan
+    expect(await store.getRig(await mid(store, project.id))).toBeUndefined(); // tidak ada yang tersimpan
   });
 
   it('menolak proyek yang tidak ada', async () => {
-    await expect(store.saveRig(rigOf('tidak-ada'))).rejects.toThrow('Proyek');
+    await expect(store.saveRig('model-tidak-ada', rigOf('tidak-ada'))).rejects.toThrow('Model');
   });
 
   it('membuang ikatan ke layer yang sudah tidak ada di rakitan', async () => {
     const project = await projectWithLayers(['l1']);
     await store.saveRig(
+      await mid(store, project.id),
       rigOf(project.id, {
         bindings: [
           { layerId: 'l1', boneId: 'head' },
@@ -126,19 +133,20 @@ describe('rig', () => {
         ],
       }),
     );
-    expect((await store.getRig(project.id))?.bindings).toEqual([{ layerId: 'l1', boneId: 'head' }]);
+    expect((await store.getRig(await mid(store, project.id)))?.bindings).toEqual([{ layerId: 'l1', boneId: 'head' }]);
   });
 
   it('duplikat proyek menyalin rig; hapus proyek menghapus rig', async () => {
     const project = await projectWithLayers(['l1']);
-    await store.saveRig(rigOf(project.id));
+    await store.saveRig(await mid(store, project.id), rigOf(project.id));
     const copy = await store.duplicateProject(project.id);
-    const copied = await store.getRig(copy.id);
+    const copied = await store.getRig(await mid(store, copy.id));
     expect(copied?.projectId).toBe(copy.id);
     expect(copied?.bones).toHaveLength(2);
     expect(copied?.bindings).toEqual([{ layerId: 'l1', boneId: 'head' }]);
+    const oldModel = await mid(store, project.id);
     await store.deleteProject(project.id);
-    expect(await store.getRig(project.id)).toBeUndefined();
-    expect(await store.getRig(copy.id)).toBeDefined(); // salinan tidak terpengaruh
+    expect(await store.getRig(oldModel)).toBeUndefined();
+    expect(await store.getRig(await mid(store, copy.id))).toBeDefined(); // salinan tidak terpengaruh
   });
 });
