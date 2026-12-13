@@ -99,7 +99,8 @@ export const homeView: View = async (ctx) => {
         statusItem(true, 'Fase 4: Face & Body Tracking (kamera lokal, kalibrasi, avatar mengikuti wajah dan badan)'),
         statusItem(true, 'Fase 5: Animasi dan Physics (preset, ekspresi, mulut, rambut/aksesori bergerak)'),
         statusItem(true, 'Fase 5.1: UI Animasi ringkas, kamera lebih cepat tampil, arsitektur modular'),
-        statusItem(false, 'Animasi, Live Studio, ekspor: belum tersedia'),
+        statusItem(true, 'Fase 6: banyak model per proyek, pustaka aset per sprite sheet, gizmo transformasi, pilih tembus'),
+        statusItem(false, 'Live Studio dan ekspor: belum tersedia'),
       ),
     ),
   );

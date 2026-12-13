@@ -8,6 +8,7 @@ Studio VTuber 2D berbasis web yang mobile-first, ditujukan terutama untuk browse
 - **Fase 2 (Sprite Editor)** — sudah di-merge. Detail: [docs/FASE-2.md](docs/FASE-2.md).
 - **Fase 3 (Bone Editor) + redesain UX editor + ikon SVG (0.3.0)** — sudah di-merge dan diuji pengguna. Detail: [docs/FASE-3.md](docs/FASE-3.md).
 - **Fase 4 (Face & Body Tracking, 0.4.0)** — sudah di-merge dan dicoba pengguna di Android (laporan pengguna: kamera tracking sekitar 11 FPS, gerak model tetap mulus). Detail: [docs/FASE-4.md](docs/FASE-4.md) dan [panduan tracking](docs/TRACKING.md).
+- **Fase 6 (Multi-model, Pustaka aset, Gizmo, Bone Editor, perbaikan tracking, 0.6.0)** — di PR, menunggu review. Detail: [docs/FASE-6.md](docs/FASE-6.md). Diuji di tes unit dan Chromium headless; **belum diuji di Android fisik**.
 - **Fase 5.1 (UX mobile, startup kamera, arsitektur, 0.5.1)** — di PR, menunggu review. Detail: [docs/FASE-5.1.md](docs/FASE-5.1.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [PLATFORM-ADAPTERS](docs/PLATFORM-ADAPTERS.md), [CAMERA-LIFECYCLE](docs/CAMERA-LIFECYCLE.md). Belum diuji di Android fisik.
 - **Fase 5 (Animation & Physics, 0.5.0)** — sudah di-merge. Diuji di Chromium headless (detektor dan kamera palsu) dan tes unit; **belum diuji di Android fisik dengan model MediaPipe asli**. Detail: [docs/FASE-5.md](docs/FASE-5.md) dan [arsitektur animasi](docs/ANIMATION.md).
 

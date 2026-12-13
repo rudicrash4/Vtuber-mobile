@@ -1,5 +1,30 @@
 # Changelog
 
+## [Belum dirilis] — Fase 6: Multi-model, Pustaka aset, Gizmo, Bone Editor (0.6.0)
+
+### Ditambahkan
+- **Banyak model per proyek:** buat, ganti nama, gandakan, hapus (dengan konfirmasi), dan ganti model aktif. Tiap model punya rakitan (layer, transform, pivot) dan rig (bone, ikatan) sendiri; perubahan satu model tidak memengaruhi model lain. Sprite sheet dan bagian dipakai bersama tanpa menyalin gambar.
+- **Migrasi aman:** IndexedDB v4 (store `models`, `model_assemblies`, `model_rigs`). Proyek lama otomatis mendapat "Model 1" berisi salinan rakitan dan rig lama; store lama dipertahankan sebagai cadangan, tidak dihapus.
+- **Pustaka aset** (panel Bagian di Rakit) dikelompokkan per sprite sheet: ciutkan/buka, pencarian, filter sheet dan kategori, thumbnail, nama + sumber, indikator "dipakai di model aktif", pilih banyak, seret ke kanvas.
+- **Gizmo transformasi:** mode Pilih, Pindah, Putar, Skala, Pivot, kotak pembatas, pegangan sentuh lebih besar, snap (15 derajat, 0,05, 4 px), nilai numerik di Properti, urungkan/ulangi.
+- **Pilihan layer bertumpuk:** ketuk berulang di titik yang sama memilih layer di belakangnya; mode Tembus menampilkan daftar semua layer di titik itu. Memilih tidak mengubah urutan dan tidak menyembunyikan layer penutup.
+- **Hierarki bone:** ciutkan cabang, seret bone ke induk baru dengan penanda valid/tidak valid, area kosong = akar; siklus dan induk sendiri ditolak; posisi dunia dipertahankan; alternatif sentuh lewat kolom Induk di Properti.
+- **Tracking:** pengaturan "Balik arah pandang pupil" dan "Imbangan putaran kepala pada pupil".
+
+### Diperbaiki
+- **Kepala terlepas dari leher/badan saat tracking:** translasi kepala/badan kini dipasang pada bone akar rantai, sehingga seluruh rantai bergerak kaku; gerak kepala relatif dinyatakan sebagai rotasi.
+- **Pupil tampak bergerak berlawanan dengan wajah:** pandangan dari blendshape relatif terhadap kepala; kini dikompensasi sebagian dengan yaw (bawaan 0,5, dapat diatur). Penyebab ini adalah hipotesis dari analisis kode dan belum diverifikasi di perangkat.
+- Toolbar ruang kerja dapat digeser horizontal pada layar sempit (tombol tidak saling menimpa); tombol panel tetap terlihat.
+
+### Berubah
+- `Store.getAssembly/saveAssembly/getRig/saveRig` kini berdasarkan `modelId` (bukan `projectId`). Penduplikasian/penghapusan proyek, penghapusan aset/bagian memproses semua model.
+
+### Belum / batasan
+- Seret layer ke bone di hierarki belum ada (pengikatan lewat panel pemetaan yang sudah ada).
+- Yaw kepala dan mulut tidak diubah (bukan bug).
+- Ekspor/impor `.vtproj` belum diimplementasikan (usulan multi-model di ARCHITECTURE.md).
+- Belum diuji di Android fisik dan MediaPipe asli.
+
 ## [Belum dirilis] — Fase 5.1: UX mobile, startup kamera, arsitektur (0.5.1)
 
 ### Diubah
