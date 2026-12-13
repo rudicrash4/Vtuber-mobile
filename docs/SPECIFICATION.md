@@ -339,3 +339,14 @@ Label: **confirmed** = diminta pengguna; **rekomendasi teknis**; **asumsi**; **t
 - Struktur `core/`, `platform/`, `storage/`, UI dengan aturan dependensi — **confirmed** / **teruji** (`architecture.test.ts`).
 - Format `.vtproj`/`.vtavatar` hanya diusulkan (ARCHITECTURE.md bagian 5) — **asumsi**, belum diimplementasikan.
 - Android Native, waktu startup nyata, MediaPipe asli di perangkat — **belum diuji / di luar fase**.
+
+## 16. Keputusan Fase 6 (0.6.0)
+- Banyak model per proyek; rakitan dan rig per model; sprite sheet/bagian bersama proyek — **confirmed** (diminta) / **teruji** (tes unit, Chromium).
+- Id layer dan bone hanya unik di dalam satu model, sehingga menggandakan model tidak memetakan ulang id — **rekomendasi teknis**.
+- Migrasi malas ke "Model 1" saat proyek pertama dibuka; store lama (`assemblies`, `rigs`) tidak dihapus — **rekomendasi teknis** / **teruji** (unit CI + Chromium dari DB v3 yang di-seed).
+- Model aktif disimpan di meta `model.active.<projectId>` — **keputusan implementasi**.
+- Translasi kepala/badan dipasang pada akar rantai agar sendi tidak terlepas — **rekomendasi teknis** / **teruji** (unit).
+- Kompensasi putaran kepala pada pupil (bawaan 0,5) — **asumsi** sebagai penyebab "mata berlawanan"; perlu verifikasi di perangkat; tersedia sakelar balik arah.
+- Yaw kepala dan sprite mulut — **bukan bug**, tidak diklaim.
+- Seret layer ke bone, ekspor `.vtproj`, Android Native, Floating Avatar — **belum diimplementasikan**.
+- Referensi konsep: niam-n/minecraft-vtuber dan Misakago/langcore-live2d-studio hanya sebagai inspirasi prinsip; tidak ada kode/aset yang disalin; implementasi mandiri. Lisensi masing-masing repo tidak diverifikasi di sini; periksa di repo asal bila akan menyalin apa pun (tidak dilakukan).

@@ -28,6 +28,7 @@ import {
   orderedTree,
   pruneBindings,
   removeBone,
+  canReparent,
   reparentBone,
   setBoneHeadWorld,
   setBoneTipWorld,
@@ -74,7 +75,8 @@ export const bonesView: View = async (ctx) => {
     );
   }
   const parts = await ctx.store.listParts(projectId);
-  const assembly = await ctx.store.getAssembly(projectId);
+  const model = await ctx.store.getActiveModel(projectId);
+  const assembly = await ctx.store.getAssembly(model.id);
   const partById = new Map<string, Part>(parts.map((p) => [p.id, p]));
   const layers: Layer[] = (assembly?.layers ?? []).filter((l) => partById.has(l.partId));
   if (layers.length === 0) {
@@ -102,7 +104,7 @@ export const bonesView: View = async (ctx) => {
   const layerCategory = (l: Layer) => partById.get(l.partId)?.category ?? 'custom';
   const layerById = new Map(layers.map((l) => [l.id, l]));
 
-  const saved = await ctx.store.getRig(projectId);
+  const saved = await ctx.store.getRig(model.id);
   let state: RigState = {
     bones: saved?.bones ?? [],
     bindings: pruneBindings(saved?.bindings ?? [], layerIds),
@@ -137,7 +139,7 @@ export const bonesView: View = async (ctx) => {
     const tpl = templateId;
     saving = saving.then(async () => {
       try {
-        await ctx.store.saveRig({ projectId: project!.id, bones: snapshot.bones, bindings: snapshot.bindings, template: tpl, updatedAt: Date.now() });
+        await ctx.store.saveRig(model.id, { projectId: project!.id, bones: snapshot.bones, bindings: snapshot.bindings, template: tpl, updatedAt: Date.now() });
         if (!dirty) ws.setSave('saved');
       } catch (err) {
         ws.setSave('error');
@@ -652,7 +654,7 @@ export const bonesView: View = async (ctx) => {
   // ---------- Panel Tulang (hierarki) ----------
   const treeList = h('div', { class: 'panel-scroll', role: 'tree', 'aria-label': 'Hierarki bone' });
   const treeBar = h('div', { class: 'panel-fixed' });
-  const treePanel = h('div', { class: 'panel' }, treeBar, treeList);
+  const treePanel = h('div', { class: 'panel' }, treeBar, h('p', { class: 'list-meta' }, 'Seret ikon pindah ke bone lain untuk mengganti induk (lepas di area kosong = bone akar), atau pakai kolom Induk di Properti.'), treeList);
   const rowEls = new Map<string, HTMLElement>();
 
   function renderTreeBar() {
@@ -709,18 +711,46 @@ export const bonesView: View = async (ctx) => {
       tplSelect.value = '';
       if (v) applyTemplate(v);
     });
-    const tree = orderedTree(state.bones);
+    const all = orderedTree(state.bones);
+    const hasKids = new Set(state.bones.map((b) => b.parentId).filter((p): p is string => p !== null));
+    // Cabang yang diciutkan menyembunyikan seluruh keturunannya.
+    const hiddenBy: string[] = [];
+    const tree = all.filter(({ bone, depth }) => {
+      while (hiddenBy.length && all.find((x) => x.bone.id === hiddenBy[hiddenBy.length - 1])!.depth >= depth) hiddenBy.pop();
+      const hidden = hiddenBy.length > 0;
+      if (!hidden && collapsedBones.has(bone.id) && hasKids.has(bone.id)) hiddenBy.push(bone.id);
+      return !hidden;
+    });
     replaceKeepScroll(treeList, [
       ...tree.map(({ bone, depth }) => {
         const row = h(
           'div',
-          { class: 'item', role: 'treeitem', 'data-id': bone.id, style: `margin-left:${Math.min(depth, 8) * 14}px` },
+          { class: 'item', role: 'treeitem', 'data-id': bone.id, 'aria-expanded': hasKids.has(bone.id) ? String(!collapsedBones.has(bone.id)) : undefined, style: `margin-left:${Math.min(depth, 8) * 14}px` },
+          hasKids.has(bone.id)
+            ? ibtn(collapsedBones.has(bone.id) ? 'chevron-up' : 'chevron-down', collapsedBones.has(bone.id) ? `Buka cabang ${bone.name}` : `Ciutkan cabang ${bone.name}`, () => {
+                if (collapsedBones.has(bone.id)) collapsedBones.delete(bone.id);
+                else collapsedBones.add(bone.id);
+                renderTree();
+                syncUI();
+              }, { cls: 'sm' })
+            : null,
           icon('bone', { size: 20 }),
           h(
             'button',
             { type: 'button', class: 'main', 'aria-label': `Pilih bone ${bone.name}`, onclick: () => selectBone(bone.id) },
             h('span', { class: 'name' }, bone.name),
             h('span', { class: 'sub' }, `${ROLE_LABELS[bone.role]} · ${counts.get(bone.id) ?? 0} layer · panjang ${Math.round(bone.length)}`),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'ibtn sm grip',
+              'aria-label': `Seret ${bone.name} ke induk baru`,
+              title: 'Seret ke bone induk baru (atau pakai Induk di Properti)',
+              onpointerdown: (e: PointerEvent) => startBoneDrag(bone, e),
+            },
+            icon('move'),
           ),
           ibtn('plus', `Tambah anak untuk ${bone.name}`, () => {
             sel = bone.id;
@@ -735,6 +765,50 @@ export const bonesView: View = async (ctx) => {
       }),
       tplSelect,
     ]);
+  }
+
+  const collapsedBones = new Set<string>();
+
+  /** Seret bone ke bone lain di hierarki untuk mengganti induk; pose dunia dipertahankan dan siklus ditolak. */
+  function startBoneDrag(bone: Bone, ev: PointerEvent) {
+    const handle = ev.currentTarget as HTMLElement;
+    ev.preventDefault();
+    handle.setPointerCapture(ev.pointerId);
+    let moved = false;
+    const clear = () => {
+      [treeList, ...treeList.querySelectorAll('.drop-ok,.drop-bad,.dragging')].forEach((el) => el.classList.remove('drop-ok', 'drop-bad', 'dragging'));
+    };
+    const target = (e: PointerEvent): { id: string | null; el: Element } | null => {
+      const at = document.elementFromPoint(e.clientX, e.clientY);
+      if (!at || !treeList.contains(at)) return null;
+      const row = at.closest('[data-id]');
+      // Area kosong di daftar = jadikan bone akar (tanpa induk).
+      return row && treeList.contains(row) ? { id: row.getAttribute('data-id'), el: row } : { id: null, el: treeList };
+    };
+    const move = (e: PointerEvent) => {
+      moved = true;
+      clear();
+      rowEls.get(bone.id)?.classList.add('dragging');
+      const t = target(e);
+      if (t) t.el.classList.add(canReparent(state.bones, bone.id, t.id).ok ? 'drop-ok' : 'drop-bad');
+    };
+    const end = (e: PointerEvent) => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', end);
+      handle.removeEventListener('pointercancel', end);
+      const t = moved && e.type === 'pointerup' ? target(e) : null;
+      clear();
+      if (!t) return;
+      const check = canReparent(state.bones, bone.id, t.id);
+      if (!check.ok) {
+        say(check.reason, 'err');
+        return;
+      }
+      run((s) => reparentBone(s, bone.id, t.id), 'Induk diganti; posisi bone dipertahankan.');
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
   }
 
   function selectBone(id: string) {

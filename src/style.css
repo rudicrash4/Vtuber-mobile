@@ -274,11 +274,13 @@ html.immersive main { padding: 0; max-width: none; margin: 0; height: 100dvh; ov
 .ws-toolbar {
   flex: none; display: flex; align-items: stretch; gap: 2px; padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
   background: var(--surface); border-top: 1px solid var(--border);
+  overflow-x: auto; scrollbar-width: none; /* banyak alat: bilah bisa digeser, tombol tidak saling menimpa */
 }
-.tool-group { display: flex; flex: 1 1 auto; gap: 2px; min-width: 0; }
-.tool-group.panels { flex: 0 0 auto; }
+.ws-toolbar::-webkit-scrollbar { display: none; }
+.tool-group { display: flex; flex: 1 0 auto; gap: 2px; min-width: 0; }
+.tool-group.panels { flex: 0 0 auto; position: sticky; right: 0; background: var(--surface); box-shadow: -8px 0 8px -4px var(--surface); }
 .tool-sep { width: 1px; background: var(--border); margin: 6px 2px; flex: none; }
-.tool-btn { flex: 1 1 0; flex-direction: column; min-width: 44px; max-width: 96px; min-height: 52px; padding: 0 2px; }
+.tool-btn { flex: 1 0 48px; flex-direction: column; min-width: 48px; max-width: 96px; min-height: 52px; padding: 0 2px; }
 .tool-group.panels .tool-btn { flex: 0 0 52px; }
 
 .sheet {
@@ -420,3 +422,28 @@ input[type='search'] {
 }
 .ws-banner p { margin: 0; flex: 1 1 auto; min-width: 0; }
 .ws-banner[hidden] { display: none; }
+
+/* ---- Fase 6: Pustaka aset per sprite sheet, pemilih model (khusus ruang kerja Rakit/Rig) ---- */
+.sheet-group { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 8px; background: var(--surface); }
+.sheet-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 10px; background: var(--surface-2); color: var(--text); border: 0; font: inherit; text-align: left; cursor: pointer; }
+.sheet-head .name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.sheet-head .sub { font-size: 12px; color: var(--muted); flex: none; }
+.sheet-body { display: flex; flex-direction: column; }
+.item.used { box-shadow: inset 3px 0 0 var(--accent); }
+.used-chip { flex: none; font-size: 11px; padding: 2px 8px; min-height: 0; }
+.item .grip { touch-action: none; cursor: grab; }
+.item .pick { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
+.lib-tools { padding: 4px 0; gap: 6px; }
+.lib-tools button[hidden] { display: none; }
+.model-details { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); margin-bottom: 8px; }
+.model-details > summary { min-height: 44px; display: flex; align-items: center; padding: 0 12px; cursor: pointer; font-weight: 600; }
+.model-bar { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.model-select { min-height: 44px; }
+.drag-ghost { position: fixed; z-index: 1000; pointer-events: none; transform: translate(-50%, -120%); background: var(--accent); color: var(--accent-ink); padding: 6px 10px; border-radius: 8px; font-size: 13px; max-width: 60vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker { position: absolute; z-index: 20; min-width: 180px; max-width: 70%; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.5); overflow: hidden; display: flex; flex-direction: column; max-height: 60%; overflow-y: auto; }
+.picker-item { display: flex; flex-direction: column; align-items: flex-start; min-height: 44px; padding: 4px 12px; background: none; border: 0; border-bottom: 1px solid var(--border); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.picker-item.on { background: var(--surface-2); }
+.picker-item .sub { font-size: 12px; color: var(--muted); }
+.panel-scroll.drop-ok, .item.drop-ok { outline: 2px solid var(--ok); background: color-mix(in srgb, var(--ok) 15%, transparent); }
+.panel-scroll.drop-bad, .item.drop-bad { outline: 2px solid var(--err); background: color-mix(in srgb, var(--err) 15%, transparent); }
+.item.dragging { opacity: .5; }

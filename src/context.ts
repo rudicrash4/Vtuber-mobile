@@ -9,6 +9,8 @@ export interface AppContext {
   /** Mendaftarkan pembersihan yang dijalankan saat berpindah halaman. */
   onLeave(fn: () => void): void;
   navigate(path: string): void;
+  /** Menggambar ulang halaman saat ini (mis. setelah mengganti model aktif). */
+  reload(): void;
   /** Parameter query dari hash, mis. #/slicer?aset=ID */
   query: URLSearchParams;
 }

@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { Assembly, Part } from '../core/model';
 import { assertValidRig, pruneBindings, type Rig } from '../core/rig';
+import { cloneAssembly, cloneRig, cleanModelName, copyName, nextModelName, activeAfterDelete, canDeleteModel, canCreateModel, type Model } from '../core/models';
 import { MAX_NAME_LENGTH, MAX_PARTS_PER_ASSET, pruneAssembly, type Project, type SpriteAsset } from '../core/project';
 import type { MetaStore } from '../platform/ports';
 
@@ -29,15 +30,49 @@ interface StudioSchema extends DBSchema {
   assemblies: { key: string; value: Assembly };
   // v3 (Fase 3)
   rigs: { key: string; value: Rig };
+  // v4 (Fase 6): multi-model. Store lama (assemblies/rigs per proyek) dipertahankan sebagai cadangan.
+  models: { key: string; value: Model; indexes: { 'by-project': string } };
+  model_assemblies: { key: string; value: ModelAssembly };
+  model_rigs: { key: string; value: ModelRig };
 }
 
+type ModelAssembly = Assembly & { modelId: string };
+type ModelRig = Rig & { modelId: string };
+
+const activeKey = (projectId: string) => `model.active.${projectId}`;
+
 export const DB_NAME = 'vtuber-studio';
-export const DB_VERSION = 3;
+export const DB_VERSION = 4;
 
 function cleanName(raw: string, label: string): string {
   const name = raw.trim().replace(/\s+/g, ' ');
   if (!name) throw new Error(`${label} tidak boleh kosong.`);
   return name.slice(0, MAX_NAME_LENGTH);
+}
+
+
+type PruneTx = {
+  objectStore(name: 'models'): { index(n: 'by-project'): { getAllKeys(k: string): Promise<string[]> } };
+  objectStore(name: 'model_assemblies'): { get(k: string): Promise<ModelAssembly | undefined>; put(v: ModelAssembly): Promise<unknown> };
+  objectStore(name: 'model_rigs'): { get(k: string): Promise<ModelRig | undefined>; put(v: ModelRig): Promise<unknown> };
+};
+
+/** Membuang layer (dan ikatan bone) yang merujuk bagian yang sudah hilang, di SEMUA model proyek. */
+async function pruneModels(tx: unknown, projectId: string, validParts: Set<string>): Promise<void> {
+  const t = tx as PruneTx;
+  const ids = await t.objectStore('models').index('by-project').getAllKeys(projectId);
+  for (const id of ids) {
+    const asm = await t.objectStore('model_assemblies').get(id);
+    if (!asm) continue;
+    const pruned = pruneAssembly(asm, validParts);
+    if (!pruned) continue;
+    await t.objectStore('model_assemblies').put({ ...pruned, modelId: id });
+    const rig = await t.objectStore('model_rigs').get(id);
+    if (rig) {
+      const layerIds = new Set(pruned.layers.map((l) => l.id));
+      await t.objectStore('model_rigs').put({ ...rig, bindings: pruneBindings(rig.bindings, layerIds) });
+    }
+  }
 }
 
 export class Store implements MetaStore {
@@ -60,6 +95,12 @@ export class Store implements MetaStore {
         }
         if (oldVersion < 3) {
           database.createObjectStore('rigs', { keyPath: 'projectId' });
+        }
+        if (oldVersion < 4) {
+          const models = database.createObjectStore('models', { keyPath: 'id' });
+          models.createIndex('by-project', 'projectId');
+          database.createObjectStore('model_assemblies', { keyPath: 'modelId' });
+          database.createObjectStore('model_rigs', { keyPath: 'modelId' });
         }
       },
     });
@@ -123,15 +164,16 @@ export class Store implements MetaStore {
     };
     const assets = await this.db.getAllFromIndex('assets', 'by-project', id);
     const parts = await this.db.getAllFromIndex('parts', 'by-project', id);
-    const assembly = await this.db.get('assemblies', id);
-    const rig = await this.db.get('rigs', id);
+    await this.ensureModels(id);
+    const models = await this.db.getAllFromIndex('models', 'by-project', id);
+    const activeId = await this.getMeta<string>(activeKey(id));
 
     const assetMap = new Map<string, string>();
     for (const a of assets) assetMap.set(a.id, crypto.randomUUID());
     const partMap = new Map<string, string>();
     for (const p of parts) partMap.set(p.id, crypto.randomUUID());
 
-    const tx = this.db.transaction(['projects', 'assets', 'parts', 'assemblies', 'rigs'], 'readwrite');
+    const tx = this.db.transaction(['projects', 'assets', 'parts', 'models', 'model_assemblies', 'model_rigs'], 'readwrite');
     await tx.objectStore('projects').put(copy);
     for (const asset of assets) {
       await tx.objectStore('assets').put({
@@ -149,41 +191,48 @@ export class Store implements MetaStore {
         projectId: copy.id,
       });
     }
-    if (assembly) {
-      await tx.objectStore('assemblies').put({
-        ...assembly,
-        projectId: copy.id,
-        layers: assembly.layers
-          .filter((l) => partMap.has(l.partId))
-          .map((l) => ({ ...l, partId: partMap.get(l.partId)! })),
-        groups: assembly.groups.map((g) => ({ ...g })),
-        updatedAt: now,
-      });
-    }
-    if (rig) {
-      // id layer dan bone tidak berubah (unik per proyek), jadi ikatan tetap valid pada salinan.
-      await tx.objectStore('rigs').put({
-        ...rig,
-        projectId: copy.id,
-        bones: rig.bones.map((b) => ({ ...b })),
-        bindings: rig.bindings.map((b) => ({ ...b })),
-        updatedAt: now,
-      });
+    const modelMap = new Map<string, string>();
+    for (const m of models) {
+      const newId = crypto.randomUUID();
+      modelMap.set(m.id, newId);
+      await tx.objectStore('models').put({ ...m, id: newId, projectId: copy.id, createdAt: now, updatedAt: now });
+      const asm = await tx.objectStore('model_assemblies').get(m.id);
+      if (asm) {
+        const c = cloneAssembly(asm);
+        await tx.objectStore('model_assemblies').put({
+          ...c,
+          modelId: newId,
+          projectId: copy.id,
+          layers: c.layers.filter((l) => partMap.has(l.partId)).map((l) => ({ ...l, partId: partMap.get(l.partId)! })),
+          updatedAt: now,
+        });
+      }
+      const rig = await tx.objectStore('model_rigs').get(m.id);
+      // id layer dan bone tidak berubah (unik per model), jadi ikatan tetap valid pada salinan.
+      if (rig) await tx.objectStore('model_rigs').put({ ...cloneRig(rig), modelId: newId, projectId: copy.id, updatedAt: now });
     }
     await tx.done;
+    if (activeId && modelMap.has(activeId)) await this.setMeta(activeKey(copy.id), modelMap.get(activeId));
     return copy;
   }
 
   async deleteProject(id: string): Promise<void> {
     const assetKeys = await this.db.getAllKeysFromIndex('assets', 'by-project', id);
     const partKeys = await this.db.getAllKeysFromIndex('parts', 'by-project', id);
-    const tx = this.db.transaction(['projects', 'assets', 'parts', 'assemblies', 'rigs'], 'readwrite');
+    const modelKeys = await this.db.getAllKeysFromIndex('models', 'by-project', id);
+    const tx = this.db.transaction(['projects', 'assets', 'parts', 'assemblies', 'rigs', 'models', 'model_assemblies', 'model_rigs'], 'readwrite');
+    for (const key of modelKeys) {
+      await tx.objectStore('models').delete(key);
+      await tx.objectStore('model_assemblies').delete(key);
+      await tx.objectStore('model_rigs').delete(key);
+    }
     for (const key of assetKeys) await tx.objectStore('assets').delete(key);
     for (const key of partKeys) await tx.objectStore('parts').delete(key);
     await tx.objectStore('assemblies').delete(id);
     await tx.objectStore('rigs').delete(id);
     await tx.objectStore('projects').delete(id);
     await tx.done;
+    await this.deleteMeta(activeKey(id));
   }
 
   // ---- Aset ----
@@ -235,15 +284,11 @@ export class Store implements MetaStore {
     const asset = await this.db.get('assets', id);
     if (!asset) return;
     const partKeys = await this.db.getAllKeysFromIndex('parts', 'by-asset', id);
-    const tx = this.db.transaction(['assets', 'parts', 'assemblies', 'projects'], 'readwrite');
+    const tx = this.db.transaction(['assets', 'parts', 'models', 'model_assemblies', 'model_rigs', 'projects'], 'readwrite');
     for (const key of partKeys) await tx.objectStore('parts').delete(key);
     await tx.objectStore('assets').delete(id);
     const remaining = new Set<string>(await tx.objectStore('parts').index('by-project').getAllKeys(asset.projectId));
-    const asm = await tx.objectStore('assemblies').get(asset.projectId);
-    if (asm) {
-      const pruned = pruneAssembly(asm, remaining);
-      if (pruned) await tx.objectStore('assemblies').put(pruned);
-    }
+    await pruneModels(tx, asset.projectId, remaining);
     const project = await tx.objectStore('projects').get(asset.projectId);
     if (project) {
       project.updatedAt = Date.now();
@@ -300,16 +345,12 @@ export class Store implements MetaStore {
     });
 
     const oldKeys = await this.db.getAllKeysFromIndex('parts', 'by-asset', assetId);
-    const tx = this.db.transaction(['parts', 'assemblies', 'projects'], 'readwrite');
+    const tx = this.db.transaction(['parts', 'models', 'model_assemblies', 'model_rigs', 'projects'], 'readwrite');
     const partsStore = tx.objectStore('parts');
     for (const key of oldKeys) await partsStore.delete(key);
     for (const p of clean) await partsStore.put(p);
     const valid = new Set<string>(await partsStore.index('by-project').getAllKeys(asset.projectId));
-    const asm = await tx.objectStore('assemblies').get(asset.projectId);
-    if (asm) {
-      const pruned = pruneAssembly(asm, valid);
-      if (pruned) await tx.objectStore('assemblies').put(pruned);
-    }
+    await pruneModels(tx, asset.projectId, valid);
     const project = await tx.objectStore('projects').get(asset.projectId);
     if (project) {
       project.updatedAt = Date.now();
@@ -331,56 +372,179 @@ export class Store implements MetaStore {
   async deletePart(id: string): Promise<void> {
     const part = await this.db.get('parts', id);
     if (!part) return;
-    const tx = this.db.transaction(['parts', 'assemblies'], 'readwrite');
+    const tx = this.db.transaction(['parts', 'models', 'model_assemblies', 'model_rigs'], 'readwrite');
     await tx.objectStore('parts').delete(id);
     const valid = new Set<string>(await tx.objectStore('parts').index('by-project').getAllKeys(part.projectId));
-    const asm = await tx.objectStore('assemblies').get(part.projectId);
-    if (asm) {
-      const pruned = pruneAssembly(asm, valid);
-      if (pruned) await tx.objectStore('assemblies').put(pruned);
-    }
+    await pruneModels(tx, part.projectId, valid);
     await tx.done;
     await this.touchProject(part.projectId);
   }
 
-  // ---- Rakitan karakter ----
+  // ---- Model (Fase 6) ----
 
-  async getAssembly(projectId: string): Promise<Assembly | undefined> {
-    return this.db.get('assemblies', projectId);
-  }
-
-  async saveAssembly(assembly: Assembly): Promise<void> {
-    const project = await this.db.get('projects', assembly.projectId);
+  /**
+   * Memastikan proyek punya minimal satu model. Proyek lama (sebelum Fase 6) hanya punya satu rakitan dan
+   * satu rig di store lama; keduanya DISALIN ke "Model 1" (store lama tidak diubah/dihapus sebagai cadangan).
+   * Dilakukan dalam satu transaksi sehingga pemanggilan bersamaan tidak membuat model ganda.
+   */
+  async ensureModels(projectId: string): Promise<Model[]> {
+    const project = await this.db.get('projects', projectId);
     if (!project) throw new Error('Proyek tidak ditemukan.');
-    const validParts = new Set<string>(await this.db.getAllKeysFromIndex('parts', 'by-project', assembly.projectId));
-    const layers = assembly.layers.filter((l) => validParts.has(l.partId));
-    await this.db.put('assemblies', { ...assembly, layers, updatedAt: Date.now() });
-    await this.touchProject(assembly.projectId);
+    const tx = this.db.transaction(['models', 'model_assemblies', 'model_rigs', 'assemblies', 'rigs', 'parts'], 'readwrite');
+    let models = await tx.objectStore('models').index('by-project').getAll(projectId);
+    if (models.length === 0) {
+      const now = Date.now();
+      const model: Model = { id: crypto.randomUUID(), projectId, name: 'Model 1', createdAt: now, updatedAt: now };
+      await tx.objectStore('models').put(model);
+      const legacyAsm = await tx.objectStore('assemblies').get(projectId);
+      const validParts = new Set<string>(await tx.objectStore('parts').index('by-project').getAllKeys(projectId));
+      if (legacyAsm) await tx.objectStore('model_assemblies').put({ ...cloneAssembly(legacyAsm, validParts), modelId: model.id });
+      const legacyRig = await tx.objectStore('rigs').get(projectId);
+      if (legacyRig) await tx.objectStore('model_rigs').put({ ...cloneRig(legacyRig), modelId: model.id });
+      models = [model];
+    }
+    await tx.done;
+    return models.sort((a, b) => a.createdAt - b.createdAt || a.name.localeCompare(b.name));
   }
 
-  // ---- Rig bone (Fase 3) ----
+  async listModels(projectId: string): Promise<Model[]> {
+    return this.ensureModels(projectId);
+  }
 
-  async getRig(projectId: string): Promise<Rig | undefined> {
-    return this.db.get('rigs', projectId);
+  async getModel(modelId: string): Promise<Model | undefined> {
+    return this.db.get('models', modelId);
+  }
+
+  /** Model aktif proyek; bila tidak valid, jatuh ke model pertama. */
+  async getActiveModel(projectId: string): Promise<Model> {
+    const models = await this.ensureModels(projectId);
+    const id = await this.getMeta<string>(activeKey(projectId));
+    return models.find((m) => m.id === id) ?? models[0];
+  }
+
+  async setActiveModel(projectId: string, modelId: string): Promise<Model> {
+    const models = await this.ensureModels(projectId);
+    const m = models.find((x) => x.id === modelId);
+    if (!m) throw new Error('Model tidak ditemukan.');
+    await this.setMeta(activeKey(projectId), m.id);
+    return m;
+  }
+
+  /** Membuat model kosong baru dan menjadikannya aktif. */
+  async createModel(projectId: string, rawName?: string): Promise<Model> {
+    const models = await this.ensureModels(projectId);
+    if (!canCreateModel(models)) throw new Error('Jumlah model sudah mencapai batas.');
+    const now = Date.now();
+    const model: Model = {
+      id: crypto.randomUUID(),
+      projectId,
+      name: rawName?.trim() ? cleanModelName(rawName) : nextModelName(models.map((m) => m.name)),
+      createdAt: now,
+      updatedAt: now,
+    };
+    await this.db.put('models', model);
+    await this.setMeta(activeKey(projectId), model.id);
+    await this.touchProject(projectId);
+    return model;
+  }
+
+  async renameModel(modelId: string, rawName: string): Promise<Model> {
+    const m = await this.db.get('models', modelId);
+    if (!m) throw new Error('Model tidak ditemukan.');
+    m.name = cleanModelName(rawName);
+    m.updatedAt = Date.now();
+    await this.db.put('models', m);
+    await this.touchProject(m.projectId);
+    return m;
+  }
+
+  /** Menggandakan model (rakitan + rig). Bagian/aset tidak disalin: salinan memakai sumber yang sama. */
+  async duplicateModel(modelId: string): Promise<Model> {
+    const src = await this.db.get('models', modelId);
+    if (!src) throw new Error('Model tidak ditemukan.');
+    const models = await this.ensureModels(src.projectId);
+    if (!canCreateModel(models)) throw new Error('Jumlah model sudah mencapai batas.');
+    const now = Date.now();
+    const copy: Model = {
+      id: crypto.randomUUID(),
+      projectId: src.projectId,
+      name: copyName(src.name, models.map((m) => m.name)),
+      createdAt: now,
+      updatedAt: now,
+    };
+    const tx = this.db.transaction(['models', 'model_assemblies', 'model_rigs'], 'readwrite');
+    await tx.objectStore('models').put(copy);
+    const asm = await tx.objectStore('model_assemblies').get(modelId);
+    if (asm) await tx.objectStore('model_assemblies').put({ ...cloneAssembly(asm), modelId: copy.id, updatedAt: now });
+    const rig = await tx.objectStore('model_rigs').get(modelId);
+    if (rig) await tx.objectStore('model_rigs').put({ ...cloneRig(rig), modelId: copy.id, updatedAt: now });
+    await tx.done;
+    await this.setMeta(activeKey(src.projectId), copy.id);
+    await this.touchProject(src.projectId);
+    return copy;
+  }
+
+  /** Menghapus satu model (bukan yang terakhir). Model lain dan sprite sheet tidak tersentuh. */
+  async deleteModel(modelId: string): Promise<Model> {
+    const m = await this.db.get('models', modelId);
+    if (!m) throw new Error('Model tidak ditemukan.');
+    const models = await this.ensureModels(m.projectId);
+    if (!canDeleteModel(models)) throw new Error('Proyek harus memiliki minimal satu model.');
+    const active = await this.getMeta<string>(activeKey(m.projectId));
+    const tx = this.db.transaction(['models', 'model_assemblies', 'model_rigs'], 'readwrite');
+    await tx.objectStore('models').delete(modelId);
+    await tx.objectStore('model_assemblies').delete(modelId);
+    await tx.objectStore('model_rigs').delete(modelId);
+    await tx.done;
+    const next = activeAfterDelete(models, modelId, active ?? null);
+    if (next) await this.setMeta(activeKey(m.projectId), next);
+    await this.touchProject(m.projectId);
+    return (await this.db.get('models', next!))!;
+  }
+
+  // ---- Rakitan karakter (per model) ----
+
+  async getAssembly(modelId: string): Promise<Assembly | undefined> {
+    return this.db.get('model_assemblies', modelId);
+  }
+
+  async saveAssembly(modelId: string, assembly: Assembly): Promise<void> {
+    const model = await this.db.get('models', modelId);
+    if (!model) throw new Error('Model tidak ditemukan.');
+    const validParts = new Set<string>(await this.db.getAllKeysFromIndex('parts', 'by-project', model.projectId));
+    const layers = assembly.layers.filter((l) => validParts.has(l.partId));
+    const now = Date.now();
+    await this.db.put('model_assemblies', { ...assembly, projectId: model.projectId, modelId, layers, updatedAt: now });
+    model.updatedAt = now;
+    await this.db.put('models', model);
+    await this.touchProject(model.projectId);
+  }
+
+  // ---- Rig bone (per model) ----
+
+  async getRig(modelId: string): Promise<Rig | undefined> {
+    return this.db.get('model_rigs', modelId);
   }
 
   /**
    * Menyimpan rig. Hierarki divalidasi (tanpa induk hilang atau siklus) dan ikatan ke layer yang
    * sudah tidak ada dibuang. Rig yang tidak valid ditolak dan tidak pernah disimpan.
    */
-  async saveRig(rig: Rig): Promise<void> {
-    const project = await this.db.get('projects', rig.projectId);
-    if (!project) throw new Error('Proyek tidak ditemukan.');
+  async saveRig(modelId: string, rig: Rig): Promise<void> {
+    const model = await this.db.get('models', modelId);
+    if (!model) throw new Error('Model tidak ditemukan.');
     assertValidRig(rig.bones, rig.bindings);
-    const assembly = await this.db.get('assemblies', rig.projectId);
+    const assembly = await this.db.get('model_assemblies', modelId);
     const layerIds = new Set<string>((assembly?.layers ?? []).map((l) => l.id));
-    await this.db.put('rigs', {
+    await this.db.put('model_rigs', {
       ...rig,
+      projectId: model.projectId,
+      modelId,
       bones: rig.bones.map((b) => ({ ...b })),
       bindings: pruneBindings(rig.bindings, layerIds).map((b) => ({ ...b })),
       updatedAt: Date.now(),
     });
-    await this.touchProject(rig.projectId);
+    await this.touchProject(model.projectId);
   }
 
   // ---- Meta (mis. proyek terakhir untuk pemulihan sesi) ----

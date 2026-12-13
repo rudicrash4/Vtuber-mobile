@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Store, pruneAssembly } from './db';
 import { newLayerFromPart, type Assembly, type Part } from '../core/model';
 
+/** Id model aktif sebuah proyek (Fase 6: rakitan dan rig disimpan per model). */
+const mid = async (s: Store, projectId: string) => (await s.getActiveModel(projectId)).id;
+
 let counter = 0;
 let store: Store;
 
@@ -114,9 +117,9 @@ describe('bagian (parts)', () => {
     const { project, asset } = await projectWithAsset();
     const base = { projectId: project.id, assetId: asset.id };
     await store.replacePartsForAsset(asset.id, [part({ id: 'keep', ...base }), part({ id: 'gone', ...base })]);
-    await store.saveAssembly(assemblyOf(project.id, ['keep', 'gone']));
+    await store.saveAssembly(await mid(store, project.id), assemblyOf(project.id, ['keep', 'gone']));
     await store.replacePartsForAsset(asset.id, [part({ id: 'keep', ...base, x: 5 })]);
-    const asm = await store.getAssembly(project.id);
+    const asm = await store.getAssembly(await mid(store, project.id));
     expect(asm?.layers.map((l) => l.partId)).toEqual(['keep']);
   });
 
@@ -124,13 +127,13 @@ describe('bagian (parts)', () => {
     const { project, asset } = await projectWithAsset();
     const base = { projectId: project.id, assetId: asset.id };
     await store.replacePartsForAsset(asset.id, [part({ id: 'p1', ...base })]);
-    await store.saveAssembly(assemblyOf(project.id, ['p1']));
+    await store.saveAssembly(await mid(store, project.id), assemblyOf(project.id, ['p1']));
     const updated = await store.updatePart('p1', { name: 'Mata', category: 'eyes' });
     expect(updated).toMatchObject({ name: 'Mata', category: 'eyes' });
     await expect(store.updatePart('p1', { name: '  ' })).rejects.toThrow('tidak boleh kosong');
     await store.deletePart('p1');
     expect(await store.listParts(project.id)).toEqual([]);
-    expect((await store.getAssembly(project.id))?.layers).toEqual([]);
+    expect((await store.getAssembly(await mid(store, project.id)))?.layers).toEqual([]);
   });
 });
 
@@ -138,22 +141,22 @@ describe('rakitan (assembly)', () => {
   it('saveAssembly membuang layer yang merujuk bagian tak dikenal', async () => {
     const { project, asset } = await projectWithAsset();
     await store.replacePartsForAsset(asset.id, [part({ id: 'ada', projectId: project.id, assetId: asset.id })]);
-    await store.saveAssembly(assemblyOf(project.id, ['ada', 'hantu']));
-    const asm = await store.getAssembly(project.id);
+    await store.saveAssembly(await mid(store, project.id), assemblyOf(project.id, ['ada', 'hantu']));
+    const asm = await store.getAssembly(await mid(store, project.id));
     expect(asm?.layers.map((l) => l.partId)).toEqual(['ada']);
   });
 
   it('saveAssembly menolak proyek yang tidak ada', async () => {
-    await expect(store.saveAssembly(assemblyOf('tidak-ada', []))).rejects.toThrow('tidak ditemukan');
+    await expect(store.saveAssembly('model-tidak-ada', assemblyOf('tidak-ada', []))).rejects.toThrow('tidak ditemukan');
   });
 
   it('menghapus aset menghapus bagiannya dan memangkas rakitan', async () => {
     const { project, asset } = await projectWithAsset();
     await store.replacePartsForAsset(asset.id, [part({ id: 'p1', projectId: project.id, assetId: asset.id })]);
-    await store.saveAssembly(assemblyOf(project.id, ['p1']));
+    await store.saveAssembly(await mid(store, project.id), assemblyOf(project.id, ['p1']));
     await store.deleteAsset(asset.id);
     expect(await store.listParts(project.id)).toEqual([]);
-    expect((await store.getAssembly(project.id))?.layers).toEqual([]);
+    expect((await store.getAssembly(await mid(store, project.id)))?.layers).toEqual([]);
   });
 });
 
@@ -161,7 +164,7 @@ describe('duplikat dan hapus proyek dengan data Fase 2', () => {
   it('duplikat memetakan ulang id aset, bagian, dan layer', async () => {
     const { project, asset } = await projectWithAsset();
     await store.replacePartsForAsset(asset.id, [part({ id: 'p1', projectId: project.id, assetId: asset.id })]);
-    await store.saveAssembly(assemblyOf(project.id, ['p1']));
+    await store.saveAssembly(await mid(store, project.id), assemblyOf(project.id, ['p1']));
 
     const copy = await store.duplicateProject(project.id);
     const copyParts = await store.listParts(copy.id);
@@ -170,19 +173,20 @@ describe('duplikat dan hapus proyek dengan data Fase 2', () => {
     expect(copyParts[0].id).not.toBe('p1');
     expect(copyParts[0].assetId).toBe(copyAssets[0].id);
     expect(copyAssets[0].id).not.toBe(asset.id);
-    const copyAsm = await store.getAssembly(copy.id);
+    const copyAsm = await store.getAssembly(await mid(store, copy.id));
     expect(copyAsm?.layers.map((l) => l.partId)).toEqual([copyParts[0].id]);
     // asli tidak berubah
-    expect((await store.getAssembly(project.id))?.layers.map((l) => l.partId)).toEqual(['p1']);
+    expect((await store.getAssembly(await mid(store, project.id)))?.layers.map((l) => l.partId)).toEqual(['p1']);
   });
 
   it('menghapus proyek membersihkan bagian dan rakitan', async () => {
     const { project, asset } = await projectWithAsset();
     await store.replacePartsForAsset(asset.id, [part({ id: 'p1', projectId: project.id, assetId: asset.id })]);
-    await store.saveAssembly(assemblyOf(project.id, ['p1']));
+    await store.saveAssembly(await mid(store, project.id), assemblyOf(project.id, ['p1']));
+    const oldModel = await mid(store, project.id);
     await store.deleteProject(project.id);
     expect(await store.listParts(project.id)).toEqual([]);
-    expect(await store.getAssembly(project.id)).toBeUndefined();
+    expect(await store.getAssembly(oldModel)).toBeUndefined();
   });
 });
 

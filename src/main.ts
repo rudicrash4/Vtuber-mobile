@@ -121,6 +121,9 @@ async function boot() {
     navigate(path) {
       location.hash = `#${path}`;
     },
+    reload() {
+      void router.render();
+    },
   }));
 
   setupServiceWorker();

@@ -75,7 +75,8 @@ export const trackingView: View = async (ctx) => {
     return page(emptyState('Belum ada proyek aktif', 'Pilih atau buat proyek terlebih dahulu.', h('a', { class: 'btn primary', href: '#/proyek' }, 'Ke halaman Proyek')));
   }
   const parts = await ctx.store.listParts(projectId);
-  const assembly = await ctx.store.getAssembly(projectId);
+  const model = await ctx.store.getActiveModel(projectId);
+  const assembly = await ctx.store.getAssembly(model.id);
   const partById = new Map<string, Part>(parts.map((p) => [p.id, p]));
   const layers: Layer[] = (assembly?.layers ?? []).filter((l) => partById.has(l.partId));
   if (layers.length === 0) {
@@ -88,7 +89,7 @@ export const trackingView: View = async (ctx) => {
   ctx.onLeave(() => releaseSheets());
 
   const layerIds = new Set(layers.map((l) => l.id));
-  const savedRig = await ctx.store.getRig(projectId);
+  const savedRig = await ctx.store.getRig(model.id);
   const rig: RigState = { bones: savedRig?.bones ?? [], bindings: pruneBindings(savedRig?.bindings ?? [], layerIds) };
   const hasRig = rig.bones.length > 0;
 
@@ -623,6 +624,8 @@ export const trackingView: View = async (ctx) => {
       panelTitle('Bagian yang dilacak'),
       check('Wajah', settings.face, (v) => { settings = { ...settings, face: v }; changed(); }),
       check('Badan (model pose)', settings.body, (v) => { settings = { ...settings, body: v }; changed(); if (v && engine.busy) say('Model badan dimuat saat Mulai berikutnya.', 'info'); }),
+      check('Balik arah pandang pupil (kiri/kanan)', settings.gaze.invert, (v) => { settings = { ...settings, gaze: { ...settings.gaze, invert: v } }; changed(); }),
+      slider('Imbangan putaran kepala pada pupil', settings.gaze.headComp, 0, 1, 0.05, (v) => { settings = { ...settings, gaze: { ...settings.gaze, headComp: v } }; changed(); }, pct),
       check('Tampilan cermin', settings.mirror, (v) => { settings = { ...settings, mirror: v }; changed(); }),
       ...PART_KEYS.map((k: PartKey) => check(PART_LABELS[k], settings.parts[k], (v) => { settings = { ...settings, parts: { ...settings.parts, [k]: v } }; changed(); })),
       ...catHints.map((t) => h('p', { class: 'muted' }, t)),

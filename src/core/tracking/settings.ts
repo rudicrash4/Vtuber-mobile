@@ -57,6 +57,8 @@ export interface TrackingSettings {
   lostRecovery: number;
   /** tampilan seperti cermin */
   mirror: boolean;
+  /** arah pandang pupil: `invert` membalik kiri/kanan; `headComp` 0..1 mengimbangi putaran kepala (mata berputar balik saat kepala menoleh sambil menatap layar) */
+  gaze: { invert: boolean; headComp: number };
   face: boolean;
   body: boolean;
   parts: Record<PartKey, boolean>;
@@ -76,6 +78,7 @@ export function defaultSettings(): TrackingSettings {
     range: 0.8,
     lostRecovery: 0.8,
     mirror: true,
+    gaze: { invert: false, headComp: 0.5 },
     face: true,
     body: true,
     parts: { head: true, neck: true, chest: true, abdomen: true, waist: true, eyes: true, pupils: true, brows: true, mouth: true },
@@ -103,6 +106,8 @@ export function sanitizeSettings(raw: unknown): TrackingSettings {
   out.range = num(r.range, 0.2, 1, d.range);
   out.lostRecovery = num(r.lostRecovery, 0.1, 3, d.lostRecovery);
   out.mirror = bool(r.mirror, true);
+  const gz = (r.gaze ?? {}) as Record<string, unknown>;
+  out.gaze = { invert: bool(gz.invert, false), headComp: num(gz.headComp, 0, 1, 0.5) };
   out.face = bool(r.face, true);
   out.body = bool(r.body, true);
   const p = (r.parts ?? {}) as Record<string, unknown>;

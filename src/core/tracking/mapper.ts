@@ -120,6 +120,29 @@ function nearestMapped(shape: MouthShape, map: Partial<Record<MouthShape, string
 
 export const BLUSH_WORDS = /pipi|blush|merona|rona/i;
 
+/**
+ * Arah pandang pupil yang ditampilkan (-1..1, positif = kanan layar). Dasarnya gaze dari blendshape,
+ * dikurangi pengaruh putaran kepala: saat pengguna menoleh sambil tetap menatap layar, matanya berputar
+ * balik di dalam kepala, padahal sprite depan tidak ikut menoleh sehingga pupil tampak bergerak berlawanan.
+ * `headComp` menambahkan sebagian yaw agar pupil tidak "melawan" gerak kepala. `invert` membalik hasil.
+ */
+export function displayGazeX(n: Pick<Normalized, 'gazeX' | 'yaw'>, gaze: { invert: boolean; headComp: number }): number {
+  const v = clamp(n.gazeX + gaze.headComp * n.yaw, -1, 1);
+  return gaze.invert ? -v : v;
+}
+
+/** Bone akar (tanpa induk) dari rantai yang memuat `id`. */
+export function rootBone(bones: readonly Bone[], id: string): Bone | undefined {
+  const byId = new Map(bones.map((b) => [b.id, b]));
+  let cur = byId.get(id);
+  for (let guard = 0; cur && cur.parentId !== null && guard < 300; guard++) {
+    const next = byId.get(cur.parentId);
+    if (!next) break;
+    cur = next;
+  }
+  return cur;
+}
+
 export function mapTracking(input: MapInput): RuntimePose {
   const { n, rig, layers, settings: S } = input;
   const bones = rig.bones;
@@ -138,8 +161,13 @@ export function mapTracking(input: MapInput): RuntimePose {
     pose[b.id] = (pose[b.id] ?? 0) + rotationFor(b, v, range);
     pose[b.id] = clampDelta(b, pose[b.id]);
   };
+  // Translasi tubuh kaku HANYA boleh dipasang pada bone akar rantai: menggeser anak saja akan membuat
+  // celah di sendi (mis. kepala terlepas dari leher/badan). Gerak kepala relatif terhadap badan dinyatakan
+  // sebagai rotasi (roll leher/kepala), bukan translasi.
   const addOffset = (b: Bone | undefined, dx: number, dy: number) => {
-    if (!b) return;
+    const root = b ? rootBone(bones, b.id) : undefined;
+    if (!root) return;
+    b = root;
     const o = offsets[b.id] ?? { dx: 0, dy: 0 };
     o.dx += dx;
     o.dy += dy;
@@ -212,7 +240,7 @@ export function mapTracking(input: MapInput): RuntimePose {
       const maxPx = (nearest ? nearest.w : p.w * 1.5) * 0.22;
       const o = ov(p.id);
       if (on.pupils) {
-        o.dx += n.gazeX * gEyes * maxPx;
+        o.dx += displayGazeX(n, S.gaze) * gEyes * maxPx;
         o.dy += n.gazeY * gEyes * maxPx * 0.7;
       }
       if (on.eyes) o.sy *= blink(openOf(side));

@@ -51,7 +51,7 @@ Berkas `*.test.ts` dikecualikan dari aturan (tes boleh merakit implementasi web)
 ## 5. Format proyek (`.vtproj`, `.vtavatar`): usulan, BELUM diimplementasikan
 Format belum stabil, jadi hanya didokumentasikan; tidak ada perubahan format yang bersifat breaking. Usulan agar bisa dibaca runtime web dan Android:
 - Wadah: ZIP (`.vtproj`), isi `manifest.json` + `project.json` + `assets/<assetId>.png`.
-- `manifest.json`: `{ "format": "vtproj", "formatVersion": 1, "appVersion": "0.5.1", "createdAt": ISO, "project": {id,name} }`.
+- `manifest.json`: `{ "format": "vtproj", "formatVersion": 1, "appVersion": "0.6.0", "createdAt": ISO, "project": {id,name} }`.
 - `project.json`: `parts[]`, `assemblies[]`, `rigs[]`, `animation` (pengaturan per proyek + preset kustom), semua rujukan dengan id yang sama seperti di IndexedDB; tidak ada URL, tidak ada kode.
 - `.vtavatar` = subset hanya-baca (aset + parts + assembly + rig) untuk dibagikan.
 - Aturan: `formatVersion` naik bila struktur berubah; pembaca menolak versi lebih baru dengan pesan jelas dan memigrasi versi lebih lama; impor tidak pernah mengeksekusi skrip; semua nilai disanitasi (pola `sanitize*` yang sudah ada).
@@ -60,3 +60,11 @@ Format belum stabil, jadi hanya didokumentasikan; tidak ada perubahan format yan
 ## 6. Siap dan belum untuk porting Android Native
 Siap (murni, tanpa DOM, teruji unit): model karakter, rig/bone/hierarki, `computeWorld`/`applyPose`, animasi dan blending, physics, pemetaan tracking, pipeline (filter, kalibrasi, ekspresi), scheduler (logika), logika siklus kamera/detektor, aturan data proyek. Kontrak `ports.ts` menetapkan batasnya.
 Belum (perlu implementasi native): `CameraSource` Android, detektor (MediaPipe Android), penyimpanan (Room/SQLite pengganti IndexedDB), `FilePort`, rendering canvas (`canvasKit`/draw loop masih Canvas 2D), UI. Tidak ada klaim bahwa porting sudah dilakukan.
+
+## 7. Model, Pustaka aset, dan Character Runtime (Fase 6)
+- **Asset Library** = `assets` + `parts` per proyek (sumber bersama, tidak terikat model). **Model Assembly** = `models` + `model_assemblies` + `model_rigs` (per `modelId`). **Character Runtime** (`AvatarRuntime`) menerima rakitan + rig model aktif; ia tidak tahu soal pustaka.
+- Kontrak: layer merujuk `partId`; bagian merujuk `assetId`. Penghapusan bagian/aset memangkas layer dan ikatan di semua model (`pruneModels`).
+- Kode murni di `core/models.ts` (aturan nama, batas, salin, pengelompokan per sheet), `core/selection.ts` (pilih bergilir, snap), `core/rig.ts#canReparent`.
+- Migrasi: `Store.ensureModels` (transaksi tunggal, idempoten) menyalin rakitan/rig lama ke "Model 1".
+- **Usulan `.vtproj` multi-model** (belum diimplementasikan): `project.json` memuat `models: [{id,name,assembly,rig}]`, `assets/<assetId>.png` tunggal dirujuk semua model; `formatVersion` naik ke 2 dengan pembaca yang menerima versi 1 (satu model).
+- Android Native / Floating Avatar nanti memakai `core/` yang sama lewat adapter platform; belum ada kode overlay.
