@@ -300,6 +300,8 @@ export class Store implements MetaStore {
       assets.push(asset);
     }
     const tx = this.db.transaction(['assets', 'parts', 'projects'], 'readwrite');
+    // Penolakan tx.done saat abort ditangani di sini agar tidak menjadi unhandled rejection.
+    const done = tx.done.catch(() => undefined);
     try {
       for (const a of assets) await tx.objectStore('assets').put(a);
       for (const p of parts) await tx.objectStore('parts').put(p);
@@ -312,6 +314,7 @@ export class Store implements MetaStore {
       } catch {
         /* transaksi sudah selesai/dibatalkan */
       }
+      await done;
       throw err;
     }
     return assets;
