@@ -5,11 +5,12 @@
 ### Dikerjakan
 - Memperbaiki area scroll pemilih layer PSD untuk interaksi sentuh di layar mobile.
 - Menambahkan spesifikasi implementasi PSD berlapis di [docs/FASE-6.2-PSD-LAYERED.md](docs/FASE-6.2-PSD-LAYERED.md).
+- Impor PSD kini menambahkan bagian terpilih ke Assembly aktif dengan posisi kanvas, urutan tumpukan, opacity, dan grup sumber; tiap bagian tetap independen.
 
 ### Belum selesai
 - PSD sebagai satu aset Pustaka dengan preview komposit.
 - Penyimpanan pohon layer/grup dan piksel setiap layer secara terpisah.
-- Penambahan otomatis ke Assembly dengan posisi dan urutan PSD asli.
+- Penyimpanan satu bundle PSD sebagai satu aset Pustaka dengan preview komposit dan layer independen (masih memakai atlas pada tahap ini).
 - Tes regresi, typecheck, build, dan validasi perangkat.
 
 > Versi aplikasi tetap 0.6.1 sampai implementasi Fase 6.2 dan pemeriksaan CI selesai.
