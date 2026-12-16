@@ -562,29 +562,61 @@ export const assemblyView: View = async (ctx) => {
       say('Semua bagian sudah ada di rakitan.');
       return;
     }
-    const headLayer = state.layers.find((l) => partById.get(l.partId)?.category === 'head');
-    const ox = headLayer?.x ?? 0;
-    const oy = headLayer?.y ?? 0;
-    const placements = new Map(
-      suggestPlacement(missing.map((p) => ({ id: p.id, category: p.category, w: p.w, h: p.h }))).map((r) => [r.partId, r]),
-    );
-    let layers = state.layers;
-    const ordered = [...missing].sort((a, b) => categoryZ(a.category) - categoryZ(b.category));
-    let lastId: string | null = null;
-    for (const part of ordered) {
-      const pl = placements.get(part.id)!;
-      const layer = newLayerFromPart(crypto.randomUUID(), part, Math.round(pl.x + ox), Math.round(pl.y + oy));
-      layers = insertByZ(layers, layer, categoryZ(part.category), (l) =>
-        categoryZ(partById.get(l.partId)?.category ?? 'custom'),
-      );
-      lastId = layer.id;
+    // Layer dari satu dokumen PSD harus mempertahankan koordinat dan urutan PSD,
+    // bukan disusun ulang berdasarkan kategori seperti sprite hasil slicing biasa.
+    const psdGroups = new Map<string, Part[]>();
+    const ordinary: Part[] = [];
+    for (const part of missing) {
+      if (part.source?.kind === 'psd') {
+        const key = part.source.file;
+        const group = psdGroups.get(key) ?? [];
+        group.push(part);
+        psdGroups.set(key, group);
+      } else ordinary.push(part);
     }
-    selected = lastId ? new Set([lastId]) : new Set();
+
+    let layers = state.layers;
+    const added: Layer[] = [];
+    for (const group of psdGroups.values()) {
+      const orderedPsd = [...group].sort((a, b) => a.source!.stack - b.source!.stack);
+      for (const part of orderedPsd) {
+        const src = part.source!;
+        // Pusat dokumen PSD menjadi (0,0); tiap pivot tetap di pusat layer.
+        const x = src.left + part.w / 2 - src.docW / 2;
+        const y = src.top + part.h / 2 - src.docH / 2;
+        const layer = newLayerFromPart(crypto.randomUUID(), part, Math.round(x), Math.round(y));
+        layer.opacity = Math.max(0, Math.min(1, src.opacity));
+        added.push(layer);
+      }
+      // Urutan global PSD dipertahankan dari belakang ke depan.
+    }
+    if (ordinary.length) {
+      const headLayer = state.layers.find((l) => partById.get(l.partId)?.category === 'head');
+      const ox = headLayer?.x ?? 0;
+      const oy = headLayer?.y ?? 0;
+      const placements = new Map(
+        suggestPlacement(ordinary.map((p) => ({ id: p.id, category: p.category, w: p.w, h: p.h }))).map((r) => [r.partId, r]),
+      );
+      for (const part of [...ordinary].sort((a, b) => categoryZ(a.category) - categoryZ(b.category))) {
+        const pl = placements.get(part.id)!;
+        const layer = newLayerFromPart(crypto.randomUUID(), part, Math.round(pl.x + ox), Math.round(pl.y + oy));
+        layers = insertByZ(layers, layer, categoryZ(part.category), (l) =>
+          categoryZ(partById.get(l.partId)?.category ?? 'custom'),
+        );
+        added.push(layer);
+      }
+    }
+    if (psdGroups.size) {
+      // PSD ditambahkan sebagai satu tumpukan; part yang bukan PSD tetap memakai aturan kategori.
+      layers = [...layers, ...added.filter((l) => partById.get(l.partId)?.source?.kind === 'psd')];
+    }
+    const lastId = added[added.length - 1]?.id ?? null;
+    selected = new Set(added.map((l) => l.id));
     primary = lastId;
     state = { ...state, layers };
     commit(state);
     fitView();
-    say(`${missing.length} bagian disusun otomatis. Ini hanya saran awal; atur ulang sesuai karakter Anda.`);
+    say(`${added.length} bagian ditambahkan; posisi layer PSD dipertahankan dari dokumen sumber.`);
   }
 
   function doAlign(mode: AlignMode) {
