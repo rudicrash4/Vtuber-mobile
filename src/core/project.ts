@@ -21,6 +21,8 @@ export interface SpriteAsset {
   createdAt: number;
   /** Byte PNG asli; tidak pernah dimodifikasi (sumber asli dipertahankan). */
   data: ArrayBuffer;
+  /** hanya ada pada sprite sheet hasil impor PSD (atlas layer) */
+  origin?: { kind: 'psd'; fileName: string; docW: number; docH: number; layerCount: number };
 }
 
 export const MAX_NAME_LENGTH = 80;

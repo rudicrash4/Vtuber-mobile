@@ -1,6 +1,25 @@
 // Model data editor sprite (Fase 2). Sumber sprite sheet tidak pernah diubah:
 // sebuah Part hanya merujuk kotak (x,y,w,h) pada sheet aslinya.
 
+/** Asal bagian yang diimpor dari PSD (Fase 6.1). Opsional: bagian dari PNG/slicing tidak memilikinya. */
+export interface PartSource {
+  kind: 'psd';
+  file: string;
+  /** ukuran kanvas dokumen PSD */
+  docW: number;
+  docH: number;
+  /** posisi pojok kiri-atas bagian pada kanvas dokumen (piksel) */
+  left: number;
+  top: number;
+  /** urutan tumpukan di PSD, 0 = paling belakang */
+  stack: number;
+  /** nama grup induk, terluar dulu */
+  path: string[];
+  layerName: string;
+  opacity: number;
+  blendMode: string;
+}
+
 export interface Part {
   id: string;
   projectId: string;
@@ -15,6 +34,8 @@ export interface Part {
   /** urutan tampil dalam daftar (reading order) */
   order: number;
   createdAt: number;
+  /** hanya ada pada bagian hasil impor PSD */
+  source?: PartSource;
 }
 
 export interface Layer {

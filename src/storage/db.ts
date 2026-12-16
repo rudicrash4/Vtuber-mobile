@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { Assembly, Part } from '../core/model';
 import { assertValidRig, pruneBindings, type Rig } from '../core/rig';
+import type { ImportBatchItem } from '../core/psd/pipeline';
 import { cloneAssembly, cloneRig, cleanModelName, copyName, nextModelName, activeAfterDelete, canDeleteModel, canCreateModel, type Model } from '../core/models';
 import { MAX_NAME_LENGTH, MAX_PARTS_PER_ASSET, pruneAssembly, type Project, type SpriteAsset } from '../core/project';
 import type { MetaStore } from '../platform/ports';
@@ -256,6 +257,64 @@ export class Store implements MetaStore {
     await tx.objectStore('projects').put(project);
     await tx.done;
     return asset;
+  }
+
+  /**
+   * Menyimpan beberapa sprite sheet beserta bagiannya dalam SATU transaksi (impor PSD).
+   * Gagal di mana pun -> tidak ada aset/bagian yang tersimpan. Tidak menyentuh model, rakitan, atau rig.
+   */
+  async addAssetsWithParts(projectId: string, items: ImportBatchItem[]): Promise<SpriteAsset[]> {
+    const project = await this.db.get('projects', projectId);
+    if (!project) throw new Error('Proyek tidak ditemukan.');
+    if (items.length === 0) throw new Error('Tidak ada aset untuk disimpan.');
+    const now = Date.now();
+    const assets: SpriteAsset[] = [];
+    const parts: Part[] = [];
+    const seen = new Set<string>();
+    for (const item of items) {
+      const asset: SpriteAsset = {
+        ...item.asset,
+        name: cleanName(item.asset.name, 'Nama aset'),
+        id: crypto.randomUUID(),
+        projectId,
+        createdAt: now,
+      };
+      if (item.parts.length > MAX_PARTS_PER_ASSET) throw new Error(`Jumlah bagian melebihi batas ${MAX_PARTS_PER_ASSET}.`);
+      item.parts.forEach((p, i) => {
+        if (seen.has(p.id)) throw new Error('Id bagian duplikat.');
+        seen.add(p.id);
+        if (![p.x, p.y, p.w, p.h].every(Number.isFinite) || p.w < 1 || p.h < 1) throw new Error(`Ukuran bagian "${p.name}" tidak valid.`);
+        if (p.x < 0 || p.y < 0 || p.x + p.w > asset.width || p.y + p.h > asset.height) {
+          throw new Error(`Bagian "${p.name}" berada di luar sprite sheet.`);
+        }
+        parts.push({
+          ...p,
+          name: cleanName(p.name, 'Nama bagian'),
+          category: p.category.trim().slice(0, 40) || 'custom',
+          projectId,
+          assetId: asset.id,
+          order: i,
+          createdAt: now,
+        });
+      });
+      assets.push(asset);
+    }
+    const tx = this.db.transaction(['assets', 'parts', 'projects'], 'readwrite');
+    try {
+      for (const a of assets) await tx.objectStore('assets').put(a);
+      for (const p of parts) await tx.objectStore('parts').put(p);
+      project.updatedAt = now;
+      await tx.objectStore('projects').put(project);
+      await tx.done;
+    } catch (err) {
+      try {
+        tx.abort();
+      } catch {
+        /* transaksi sudah selesai/dibatalkan */
+      }
+      throw err;
+    }
+    return assets;
   }
 
   async getAsset(id: string): Promise<SpriteAsset | undefined> {
