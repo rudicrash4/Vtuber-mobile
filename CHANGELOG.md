@@ -5,7 +5,7 @@
 ### Dikerjakan
 - Memperbaiki area scroll pemilih layer PSD untuk interaksi sentuh di layar mobile.
 - Menambahkan spesifikasi implementasi PSD berlapis di [docs/FASE-6.2-PSD-LAYERED.md](docs/FASE-6.2-PSD-LAYERED.md).
-- Impor PSD kini menambahkan bagian terpilih ke Assembly aktif dengan posisi kanvas, urutan tumpukan, opacity, dan grup sumber; tiap bagian tetap independen.
+- Fitur Susun Otomatis di Assembly kini menempatkan bagian PSD memakai koordinat kanvas sumber dan urutan tumpukan; opacity sumber diterapkan ke layer rakitan.
 
 ### Belum selesai
 - PSD sebagai satu aset Pustaka dengan preview komposit.
