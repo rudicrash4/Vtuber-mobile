@@ -578,7 +578,6 @@ export const assemblyView: View = async (ctx) => {
     let layers = state.layers;
     const added: Layer[] = [];
     for (const group of psdGroups.values()) {
-      const first = group[0].source!;
       const orderedPsd = [...group].sort((a, b) => a.source!.stack - b.source!.stack);
       for (const part of orderedPsd) {
         const src = part.source!;
@@ -590,7 +589,6 @@ export const assemblyView: View = async (ctx) => {
         added.push(layer);
       }
       // Urutan global PSD dipertahankan dari belakang ke depan.
-      void first;
     }
     if (ordinary.length) {
       const headLayer = state.layers.find((l) => partById.get(l.partId)?.category === 'head');
