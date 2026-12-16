@@ -1,5 +1,20 @@
 # Changelog
 
+## [Dalam pengerjaan] — Fase 6.2: PSD berlapis (target 0.6.2)
+
+### Dikerjakan
+- Memperbaiki area scroll pemilih layer PSD untuk interaksi sentuh di layar mobile.
+- Menambahkan spesifikasi implementasi PSD berlapis di [docs/FASE-6.2-PSD-LAYERED.md](docs/FASE-6.2-PSD-LAYERED.md).
+
+### Belum selesai
+- PSD sebagai satu aset Pustaka dengan preview komposit.
+- Penyimpanan pohon layer/grup dan piksel setiap layer secara terpisah.
+- Penambahan otomatis ke Assembly dengan posisi dan urutan PSD asli.
+- Tes regresi, typecheck, build, dan validasi perangkat.
+
+> Versi aplikasi tetap 0.6.1 sampai implementasi Fase 6.2 dan pemeriksaan CI selesai.
+
+
 ## [Belum dirilis] — Fase 6.1: Impor PSD ke Pustaka (0.6.1)
 
 ### Ditambahkan
