@@ -1,6 +1,7 @@
 import type { View } from '../context';
 import type { SpriteAsset } from '../storage/db';
 import { emptyState, formatDate, h } from '../dom';
+import { openPsdImport } from './psdImport';
 import { LIMITS, formatBytes, validateSpriteSheet } from '../core/validation';
 
 export const libraryView: View = async (ctx) => {
@@ -21,7 +22,11 @@ export const libraryView: View = async (ctx) => {
   }
 
   const objectUrls: string[] = [];
-  ctx.onLeave(() => objectUrls.forEach((u) => URL.revokeObjectURL(u)));
+  let closePsd: (() => void) | null = null;
+  ctx.onLeave(() => {
+    objectUrls.forEach((u) => URL.revokeObjectURL(u));
+    closePsd?.();
+  });
 
   const grid = h('div', { class: 'grid' });
   const report = h('div', { class: 'stack', 'aria-live': 'polite' });
@@ -175,6 +180,20 @@ export const libraryView: View = async (ctx) => {
     },
   });
 
+  const psdPicker = h('input', {
+    type: 'file',
+    accept: '.psd,image/vnd.adobe.photoshop',
+    class: 'sr-only',
+    id: 'psd-picker',
+    onchange: () => {
+      const file = psdPicker.files?.[0];
+      psdPicker.value = '';
+      if (!file) return;
+      closePsd?.();
+      closePsd = openPsdImport(file, { store: ctx.store, projectId: project.id, notify: note, onDone: refresh });
+    },
+  });
+
   await refresh();
 
   return h(
@@ -193,6 +212,9 @@ export const libraryView: View = async (ctx) => {
       ),
       picker,
       h('label', { class: 'btn primary', for: 'file-picker' }, 'Pilih file PNG'),
+      psdPicker,
+      h('label', { class: 'btn', for: 'psd-picker' }, 'Impor PSD'),
+      h('p', { class: 'muted small' }, 'PSD (bukan PSB): pilih layer, ubah nama/kategori, lalu impor sebagai aset transparan. Posisi dan urutan layer disimpan; rakitan tidak diubah otomatis.'),
       h('p', { class: 'muted small' }, 'Setelah impor, tekan Slicing pada kartu sprite sheet untuk memotong bagian karakter.'),
       h(
         'div',
