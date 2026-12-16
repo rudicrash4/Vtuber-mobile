@@ -350,3 +350,12 @@ Label: **confirmed** = diminta pengguna; **rekomendasi teknis**; **asumsi**; **t
 - Yaw kepala dan sprite mulut — **bukan bug**, tidak diklaim.
 - Seret layer ke bone, ekspor `.vtproj`, Android Native, Floating Avatar — **belum diimplementasikan**.
 - Referensi konsep: niam-n/minecraft-vtuber dan Misakago/langcore-live2d-studio hanya sebagai inspirasi prinsip; tidak ada kode/aset yang disalin; implementasi mandiri. Lisensi masing-masing repo tidak diverifikasi di sini; periksa di repo asal bila akan menyalin apa pun (tidak dilakukan).
+
+## 17. Keputusan Fase 6.1 — Impor PSD (0.6.1)
+- Impor PSD di Pustaka, pilih layer, nama/kategori, posisi dan urutan dipertahankan — **confirmed** (diminta) / **teruji** (tes unit, adaptor dengan ag-psd asli, Chromium headless; belum Android fisik).
+- Library `ag-psd` 34.x (MIT; dependensi pako dan base64-js) — **rekomendasi teknis**; dimuat malas.
+- Satu atlas PNG per impor, bagian = layer terpangkas; tanpa perubahan skema (field opsional) — **rekomendasi teknis** / **teruji**.
+- Pemetaan kategori deterministik dari nama; "face" dipetakan ke kategori Kepala/wajah — **keputusan implementasi**.
+- Tidak mengubah rakitan/rig otomatis — **confirmed** / **teruji**.
+- PSB, penerapan mask/blend/clipping/effects, Worker, pembatalan di tengah parse, 32-bit — **belum diimplementasikan**.
+- Batas ukuran Android entry-level — **asumsi konservatif, belum diukur di perangkat**.

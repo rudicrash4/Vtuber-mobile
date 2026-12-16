@@ -447,3 +447,28 @@ input[type='search'] {
 .panel-scroll.drop-ok, .item.drop-ok { outline: 2px solid var(--ok); background: color-mix(in srgb, var(--ok) 15%, transparent); }
 .panel-scroll.drop-bad, .item.drop-bad { outline: 2px solid var(--err); background: color-mix(in srgb, var(--err) 15%, transparent); }
 .item.dragging { opacity: .5; }
+
+/* ---- Impor PSD (Fase 6.1) ---- */
+.psd-panel { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: var(--bg); }
+.psd-head { flex: none; padding: 10px 14px; border-bottom: 1px solid var(--border); padding-top: max(10px, env(safe-area-inset-top)); }
+.psd-title { margin: 0; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.psd-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.psd-foot { flex: none; display: flex; gap: 8px; justify-content: flex-end; padding: 10px 14px; padding-bottom: max(10px, env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--surface); }
+.psd-foot .btn { flex: 1; max-width: 220px; }
+.psd-progress { width: 100%; height: 14px; }
+.psd-list { display: flex; flex-direction: column; gap: 6px; }
+.psd-row { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding-top: 4px; padding-right: 8px; padding-bottom: 6px; }
+.psd-row.dim { opacity: .6; }
+.psd-line { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+.psd-fold { flex: none; width: 28px; min-height: 36px; display: grid; place-items: center; }
+.psd-label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.psd-check { width: 22px; height: 22px; flex: none; }
+.psd-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.psd-sub { margin: 2px 0 2px 34px; }
+.psd-edit { display: grid; grid-template-columns: 1fr; gap: 6px; margin: 6px 0 6px 34px; }
+.psd-input { min-height: 44px; padding: 0 10px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px; font: inherit; min-width: 0; }
+.psd-prev { margin: 6px 0 0 34px; }
+.psd-canvas { max-width: 100%; border-radius: 8px; background-color: #2a2940; }
+.warn-text { color: var(--warn); margin: 2px 0; }
+.err-text { color: var(--err); margin: 2px 0; }
+@media (min-width: 720px) { .psd-body, .psd-head, .psd-foot { padding-left: max(14px, calc(50% - 360px)); padding-right: max(14px, calc(50% - 360px)); } }
