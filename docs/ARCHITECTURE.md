@@ -51,7 +51,7 @@ Berkas `*.test.ts` dikecualikan dari aturan (tes boleh merakit implementasi web)
 ## 5. Format proyek (`.vtproj`, `.vtavatar`): usulan, BELUM diimplementasikan
 Format belum stabil, jadi hanya didokumentasikan; tidak ada perubahan format yang bersifat breaking. Usulan agar bisa dibaca runtime web dan Android:
 - Wadah: ZIP (`.vtproj`), isi `manifest.json` + `project.json` + `assets/<assetId>.png`.
-- `manifest.json`: `{ "format": "vtproj", "formatVersion": 1, "appVersion": "0.6.0", "createdAt": ISO, "project": {id,name} }`.
+- `manifest.json`: `{ "format": "vtproj", "formatVersion": 1, "appVersion": "0.6.1", "createdAt": ISO, "project": {id,name} }`.
 - `project.json`: `parts[]`, `assemblies[]`, `rigs[]`, `animation` (pengaturan per proyek + preset kustom), semua rujukan dengan id yang sama seperti di IndexedDB; tidak ada URL, tidak ada kode.
 - `.vtavatar` = subset hanya-baca (aset + parts + assembly + rig) untuk dibagikan.
 - Aturan: `formatVersion` naik bila struktur berubah; pembaca menolak versi lebih baru dengan pesan jelas dan memigrasi versi lebih lama; impor tidak pernah mengeksekusi skrip; semua nilai disanitasi (pola `sanitize*` yang sudah ada).

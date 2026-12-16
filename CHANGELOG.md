@@ -1,5 +1,21 @@
 # Changelog
 
+## [Belum dirilis] — Fase 6.1: Impor PSD ke Pustaka (0.6.1)
+
+### Ditambahkan
+- Tombol **Impor PSD** di Pustaka (di samping impor PNG): membaca struktur layer/grup, daftar berhirarki (lipat/buka, centang tiga keadaan), pratinjau per layer, pilih layer, ganti nama dan kategori, tampilkan layer tersembunyi, estimasi memori, progres dan tombol Batal.
+- Saran kategori deterministik dari nama layer/grup (Kepala, Mata, Pupil, Alis, Mulut, Rambut depan/belakang/samping, Leher, Dada, Perut, Pinggang, Aksesori, Kustom). Bukan deteksi visual/AI.
+- Hasil: satu aset PNG atlas transparan per impor (dipecah bila > 4096 px) + satu bagian per layer terpilih, dipangkas ke piksel tidak transparan. Posisi dokumen, urutan tumpukan, path grup, opacity dan blend mode asli disimpan sebagai metadata opsional pada bagian (`source`) dan aset (`origin`) tanpa migrasi skema.
+- Penyimpanan atomik `Store.addAssetsWithParts` (satu transaksi; gagal = tidak ada yang tersimpan). Rakitan dan rig tidak diubah.
+- Peringatan eksplisit: blend mode, clipping mask, adjustment layer, smart object, layer effects, teks, vektor, mask, mode warna non-RGB. Piksel tidak dimodifikasi diam-diam.
+- Dependensi baru: `ag-psd` (MIT; memuat malas, hanya saat Impor PSD dipakai).
+
+### Batasan
+- PSD saja; PSB tidak didukung. Batas: 100 MB, 8192 px sisi, 300 layer, 36 juta piksel per layer, 80 juta piksel total terpilih.
+- Pembacaan berkas sinkron: tidak dapat dibatalkan di tengah parse (hanya antar layer/tahap); tidak memakai Worker.
+- Mask, blend, clipping, effects tidak diterapkan ke piksel; 16-bit dikonversi ke 8-bit; 32-bit tidak didukung.
+- Belum diuji di Android fisik.
+
 ## [Belum dirilis] — Fase 6: Multi-model, Pustaka aset, Gizmo, Bone Editor (0.6.0)
 
 ### Ditambahkan
