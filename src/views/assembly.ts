@@ -33,6 +33,7 @@ import { icon, type IconName } from '../icons';
 import { ALL_CATEGORIES, filterSort, matchesLayerFilter, matchesQuery, type LayerFilter, type PartSort } from '../listing';
 import { newLayerFromPart, type Layer, type LayerGroup, type Part } from '../core/model';
 import { suggestPlacement } from '../core/placement';
+import { isPsdPart, placePsdParts } from '../core/psdPlacement';
 import { groupPartsBySheet, partUsageCount } from '../core/models';
 import { cycleNext, snapAngle, snapValue, SNAP } from '../core/selection';
 import { modelBar } from './modelBar';
@@ -527,7 +528,26 @@ export const assemblyView: View = async (ctx) => {
   ctx.onLeave(detach);
 
   // ---------- Aksi ----------
+  /** Bagian PSD selalu ditempatkan pada koordinat dokumen aslinya (satu aksi untuk banyak layer). */
+  function addPsdParts(list: Part[]) {
+    const r = placePsdParts(list, state.layers, state.groups, () => crypto.randomUUID());
+    if (r.added.length === 0) {
+      say('Semua layer PSD ini sudah ada di rakitan.', 'info');
+      return;
+    }
+    selected = new Set(r.added.map((l) => l.id));
+    primary = r.added[r.added.length - 1].id;
+    commit({ ...state, layers: r.layers, groups: r.groups });
+    fitView();
+    say(`${r.added.length} layer PSD ditambahkan pada posisi dokumen asli${r.alreadyPresent ? ` (${r.alreadyPresent} sudah ada, dilewati)` : ''}.`);
+  }
+
   function addParts(list: Part[]) {
+    if (list.some(isPsdPart)) {
+      addPsdParts(list.filter(isPsdPart));
+      list = list.filter((p) => !isPsdPart(p));
+      if (list.length === 0) return;
+    }
     const s = stage.size();
     const center = vp.screenToWorld({ x: s.w / 2, y: s.h / 2 });
     let layers = state.layers;
@@ -544,6 +564,10 @@ export const assemblyView: View = async (ctx) => {
   }
 
   function addPart(part: Part, at?: Point) {
+    if (isPsdPart(part)) {
+      addPsdParts([part]);
+      return;
+    }
     const s = stage.size();
     const center = at ?? vp.screenToWorld({ x: s.w / 2, y: s.h / 2 });
     const layer = newLayerFromPart(crypto.randomUUID(), part, Math.round(center.x), Math.round(center.y));
@@ -562,34 +586,11 @@ export const assemblyView: View = async (ctx) => {
       say('Semua bagian sudah ada di rakitan.');
       return;
     }
-    // Layer dari satu dokumen PSD harus mempertahankan koordinat dan urutan PSD,
-    // bukan disusun ulang berdasarkan kategori seperti sprite hasil slicing biasa.
-    const psdGroups = new Map<string, Part[]>();
-    const ordinary: Part[] = [];
-    for (const part of missing) {
-      if (part.source?.kind === 'psd') {
-        const key = part.source.file;
-        const group = psdGroups.get(key) ?? [];
-        group.push(part);
-        psdGroups.set(key, group);
-      } else ordinary.push(part);
-    }
-
-    let layers = state.layers;
-    const added: Layer[] = [];
-    for (const group of psdGroups.values()) {
-      const orderedPsd = [...group].sort((a, b) => a.source!.stack - b.source!.stack);
-      for (const part of orderedPsd) {
-        const src = part.source!;
-        // Pusat dokumen PSD menjadi (0,0); tiap pivot tetap di pusat layer.
-        const x = src.left + part.w / 2 - src.docW / 2;
-        const y = src.top + part.h / 2 - src.docH / 2;
-        const layer = newLayerFromPart(crypto.randomUUID(), part, Math.round(x), Math.round(y));
-        layer.opacity = Math.max(0, Math.min(1, src.opacity));
-        added.push(layer);
-      }
-      // Urutan global PSD dipertahankan dari belakang ke depan.
-    }
+    // Layer PSD memakai koordinat dan urutan dokumen (lihat core/psdPlacement); sisanya disusun per kategori.
+    const ordinary = missing.filter((p) => !isPsdPart(p));
+    const psd = placePsdParts(missing.filter(isPsdPart), state.layers, state.groups, () => crypto.randomUUID());
+    let layers = psd.layers;
+    const added: Layer[] = [...psd.added];
     if (ordinary.length) {
       const headLayer = state.layers.find((l) => partById.get(l.partId)?.category === 'head');
       const ox = headLayer?.x ?? 0;
@@ -606,17 +607,13 @@ export const assemblyView: View = async (ctx) => {
         added.push(layer);
       }
     }
-    if (psdGroups.size) {
-      // PSD ditambahkan sebagai satu tumpukan; part yang bukan PSD tetap memakai aturan kategori.
-      layers = [...layers, ...added.filter((l) => partById.get(l.partId)?.source?.kind === 'psd')];
-    }
     const lastId = added[added.length - 1]?.id ?? null;
     selected = new Set(added.map((l) => l.id));
     primary = lastId;
-    state = { ...state, layers };
+    state = { ...state, layers, groups: psd.groups };
     commit(state);
     fitView();
-    say(`${added.length} bagian ditambahkan; posisi layer PSD dipertahankan dari dokumen sumber.`);
+    say(`${added.length} bagian ditambahkan${psd.added.length ? '; layer PSD memakai posisi, urutan, opacity, visibilitas, dan grup dokumen sumber' : '. Ini hanya saran awal; atur ulang sesuai karakter Anda'}.`);
   }
 
   function doAlign(mode: AlignMode) {
@@ -860,6 +857,13 @@ export const assemblyView: View = async (ctx) => {
             h('span', { class: 'name' }, name),
             h('span', { class: 'sub' }, `${g.parts.length} bagian${usedHere ? ` · ${usedHere} dipakai` : ''}`),
           ),
+          asset?.origin?.kind === 'psd'
+            ? h(
+                'div',
+                { class: 'sheet-actions' },
+                h('button', { type: 'button', class: 'btn small primary', onclick: () => addPsdParts(parts.filter((p) => p.assetId === g.assetId)) }, 'Tambah semua layer PSD'),
+              )
+            : null,
           open ? h('div', { class: 'sheet-body' }, ...g.parts.map((part) => partRow(part, counts.get(part.id) ?? 0, name))) : null,
         ),
       );

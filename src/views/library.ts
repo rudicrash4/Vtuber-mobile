@@ -2,6 +2,9 @@ import type { View } from '../context';
 import type { SpriteAsset } from '../storage/db';
 import { emptyState, formatDate, h } from '../dom';
 import { openPsdImport } from './psdImport';
+import { isPsdPart, placePsdParts } from '../core/psdPlacement';
+import { composePsdPreview } from '../psdPreview';
+import type { Part } from '../core/model';
 import { LIMITS, formatBytes, validateSpriteSheet } from '../core/validation';
 
 export const libraryView: View = async (ctx) => {
@@ -42,28 +45,62 @@ export const libraryView: View = async (ctx) => {
     );
   }
 
-  function assetCard(asset: SpriteAsset, partCount: number): HTMLElement {
-    const url = URL.createObjectURL(new Blob([asset.data], { type: asset.mime }));
-    objectUrls.push(url);
+  async function addPsdToAssembly(asset: SpriteAsset) {
+    try {
+      const parts = (await ctx.store.listPartsByAsset(asset.id)).filter(isPsdPart);
+      const model = await ctx.store.getActiveModel(project!.id);
+      const cur = await ctx.store.getAssembly(model.id);
+      const r = placePsdParts(parts, cur?.layers ?? [], cur?.groups ?? [], () => crypto.randomUUID());
+      if (r.added.length === 0) {
+        note('warn', 'Tidak ada yang ditambahkan', [`Semua layer "${asset.name}" sudah ada di model "${model.name}".`]);
+        return;
+      }
+      await ctx.store.saveAssembly(model.id, { projectId: project!.id, layers: r.layers, groups: r.groups, updatedAt: Date.now() });
+      note('ok', `${asset.name}: ditambahkan ke Rakitan`, [
+        `${r.added.length} layer masuk ke model "${model.name}" pada posisi dokumen aslinya. Buka Rakit untuk melihat dan mengatur.`,
+      ]);
+    } catch (err) {
+      note('err', 'Gagal menambahkan ke Rakitan', [err instanceof Error ? err.message : String(err)]);
+    }
+  }
+
+  function assetCard(asset: SpriteAsset, partCount: number, psdParts: Part[]): HTMLElement {
+    const isPsd = asset.origin?.kind === 'psd';
+    const thumb = h('div', { class: 'thumb' });
+    if (isPsd) {
+      // Komposisi dokumen PSD (bukan strip atlas); dibuat dari bagian per layer.
+      void composePsdPreview(asset, psdParts).then((blob) => {
+        if (!blob) return;
+        const u = URL.createObjectURL(blob);
+        objectUrls.push(u);
+        thumb.replaceChildren(h('img', { class: 'psd-comp', src: u, alt: `Komposisi ${asset.name}` }));
+      }).catch(() => undefined);
+    } else {
+      const url = URL.createObjectURL(new Blob([asset.data], { type: asset.mime }));
+      objectUrls.push(url);
+      thumb.append(h('img', { src: url, alt: `Pratinjau ${asset.name}`, loading: 'lazy' }));
+    }
     return h(
       'article',
       { class: 'card asset' },
-      h('div', { class: 'thumb' }, h('img', { src: url, alt: `Pratinjau ${asset.name}`, loading: 'lazy' })),
-      h('h3', {}, asset.name),
+      thumb,
+      h('h3', {}, asset.name, isPsd ? h('span', { class: 'badge-psd' }, 'PSD') : null),
       h(
         'p',
         { class: 'muted' },
-        `${asset.width}×${asset.height} · ${formatBytes(asset.size)} · ${formatDate(asset.createdAt)}`,
+        isPsd ? `${formatBytes(asset.size)} · ${formatDate(asset.createdAt)}` : `${asset.width}×${asset.height} · ${formatBytes(asset.size)} · ${formatDate(asset.createdAt)}`,
       ),
-      h('p', { class: 'muted small' }, partCount > 0 ? `${partCount} bagian` : 'Belum di-slicing'),
+      h('p', { class: 'muted small' }, isPsd ? `${asset.origin!.docW}×${asset.origin!.docH} px · ${partCount} layer · struktur grup dan posisi dipertahankan` : partCount > 0 ? `${partCount} bagian` : 'Belum di-slicing'),
       h(
         'div',
         { class: 'row wrap' },
-        h(
-          'a',
-          { class: 'btn primary', href: `#/slicer?aset=${encodeURIComponent(asset.id)}` },
-          partCount > 0 ? 'Edit slicing' : 'Slicing',
-        ),
+        isPsd
+          ? h('button', { class: 'btn primary', type: 'button', onclick: () => void addPsdToAssembly(asset) }, 'Tambah ke Rakitan')
+          : h(
+              'a',
+              { class: 'btn primary', href: `#/slicer?aset=${encodeURIComponent(asset.id)}` },
+              partCount > 0 ? 'Edit slicing' : 'Slicing',
+            ),
         h(
           'button',
           {
@@ -115,7 +152,8 @@ export const libraryView: View = async (ctx) => {
     const counts = await Promise.all(assets.map((a) => ctx.store.countPartsByAsset(a.id)));
     // Pratinjau lama dilepas agar object URL tidak menumpuk setiap refresh.
     objectUrls.splice(0).forEach((u) => URL.revokeObjectURL(u));
-    grid.replaceChildren(...assets.map((a, i) => assetCard(a, counts[i])));
+    const psdParts = await Promise.all(assets.map((a) => (a.origin?.kind === 'psd' ? ctx.store.listPartsByAsset(a.id) : Promise.resolve([] as Part[]))));
+    grid.replaceChildren(...assets.map((a, i) => assetCard(a, counts[i], psdParts[i])));
   }
 
   async function importFile(file: File) {
@@ -214,8 +252,8 @@ export const libraryView: View = async (ctx) => {
       h('label', { class: 'btn primary', for: 'file-picker' }, 'Pilih file PNG'),
       psdPicker,
       h('label', { class: 'btn', for: 'psd-picker' }, 'Impor PSD'),
-      h('p', { class: 'muted small' }, 'PSD (bukan PSB): pilih layer, ubah nama/kategori, lalu impor sebagai aset transparan. Posisi dan urutan layer disimpan; rakitan tidak diubah otomatis.'),
-      h('p', { class: 'muted small' }, 'Setelah impor, tekan Slicing pada kartu sprite sheet untuk memotong bagian karakter.'),
+      h('p', { class: 'muted small' }, 'PSD (bukan PSB): pilih layer, ubah nama/kategori, lalu impor sebagai aset transparan. Satu PSD menjadi satu aset; tekan Tambah ke Rakitan pada kartunya untuk memasukkan semua layer pada posisi aslinya.'),
+      h('p', { class: 'muted small' }, 'Setelah impor PNG, tekan Slicing pada kartu sprite sheet untuk memotong bagian karakter.'),
       h(
         'div',
         { class: 'row wrap' },

@@ -18,6 +18,8 @@ export interface PartSource {
   layerName: string;
   opacity: number;
   blendMode: string;
+  /** tersembunyi di PSD (termasuk lewat grup induk); layer rakitan dibuat tidak terlihat */
+  hidden?: boolean;
 }
 
 export interface Part {

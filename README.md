@@ -11,14 +11,15 @@ Studio VTuber 2D berbasis web yang mobile-first, ditujukan terutama untuk browse
 - **Fase 5 (Animation & Physics, 0.5.0)** — sudah di-merge. Diuji di Chromium headless (detektor dan kamera palsu) dan tes unit; **belum diuji di Android fisik dengan model MediaPipe asli**. Detail: [docs/FASE-5.md](docs/FASE-5.md) dan [arsitektur animasi](docs/ANIMATION.md).
 - **Fase 5.1 (UX mobile, startup kamera, arsitektur, 0.5.1)** — di PR, menunggu review. Detail: [docs/FASE-5.1.md](docs/FASE-5.1.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [PLATFORM-ADAPTERS](docs/PLATFORM-ADAPTERS.md), [CAMERA-LIFECYCLE](docs/CAMERA-LIFECYCLE.md)
 - **Fase 6 (Multi-model, Pustaka aset, Gizmo, Bone Editor, perbaikan tracking, 0.6.0)** — di PR, menunggu review. Detail: [docs/FASE-6.md](docs/FASE-6.md). Diuji di tes unit dan Chromium headless; **belum diuji di Android fisik**.
-- **Fase 6.1 (Impor PSD ke Pustaka, 0.6.1)** — di PR, menunggu review. Detail: [docs/FASE-6.1-PSD-IMPORT.md](docs/FASE-6.1-PSD-IMPORT.md). Diuji di tes unit dan Chromium headless; **belum diuji di Android fisik**. Memakai library [ag-psd](https://github.com/Agamnentzar/ag-psd) (MIT); lihat catatan lisensi di dokumen fase.
+- **Fase 6.2 (0.6.2)** — perbaikan scroll panel Bagian di Rakit dan PSD sebagai satu aset karakter; detail di [docs/FASE-6.2-PSD-LAYERED.md](docs/FASE-6.2-PSD-LAYERED.md); belum diuji di Android fisik.
+- **Fase 6.1 (Impor PSD ke Pustaka, 0.6.1)** — sudah di-merge. Detail: [docs/FASE-6.1-PSD-IMPORT.md](docs/FASE-6.1-PSD-IMPORT.md). Diuji di tes unit dan Chromium headless; **belum diuji di Android fisik**. Memakai library [ag-psd](https://github.com/Agamnentzar/ag-psd) (MIT); lihat catatan lisensi di dokumen fase.
 
 
 Sudah ada di kode:
 - App shell dan navigasi (Beranda, Proyek, Pustaka, Rakit, Tulang, Lacak, Animasi, Pengaturan), UI Bahasa Indonesia.
 - Proyek lokal di IndexedDB: buat, ganti nama, duplikat, hapus, dan pemulihan proyek terakhir.
 - Impor sprite sheet PNG dengan validasi (ukuran file, dimensi, total piksel, estimasi memori).
-- **Impor PSD (0.6.1):** tombol "Impor PSD" di Pustaka; daftar layer berhirarki, pilih layer, ganti nama/kategori, pratinjau; hasil menjadi aset PNG transparan + bagian dengan posisi dan urutan dokumen. PSD saja (bukan PSB); tidak mengubah rakitan/rig otomatis.
+- **Impor PSD (0.6.1–0.6.2):** tombol "Impor PSD" di Pustaka; daftar layer berhirarki, pilih layer, ganti nama/kategori, pratinjau. Satu PSD = satu kartu aset dengan pratinjau komposisi dokumen; "Tambah ke Rakitan" memasukkan semua layer pada posisi, urutan, opacity, visibilitas, dan grup PSD (tiap layer tetap bagian terpisah untuk rigging). PSD saja (bukan PSB). Efek/mask/blend/clipping/teks/vektor tidak diterapkan (ada peringatan).
 - **Slicer:** deteksi otomatis bagian terpisah, gambar/pindah/ubah ukuran kotak, pecah, gabung, rapatkan, undo/redo, autosave.
 - **Manajer bagian:** pratinjau, ganti nama, kategori slot, hapus.
 - **Rakit karakter:** layer dengan geser, rotasi, skala, pivot, urutan, visibilitas, opasitas, kunci, kelompok, perataan, dan saran penempatan awal; gestur pan dan pinch zoom.
