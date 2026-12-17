@@ -785,55 +785,14 @@ export const assemblyView: View = async (ctx) => {
     onError: (m) => say(m, 'err'),
   });
   const modelDetails = h('details', { class: 'model-details' }, h('summary', {}, `Model: ${model.name}`), modelBarHost);
-  const partsPanel = h('div', { class: 'panel' }, modelDetails, pBar.el, pTools, pList);
-
-  /** Seret sebuah bagian dari pustaka ke kanvas (pointer, bekerja di layar sentuh). */
-  function startLibraryDrag(part: Part, ev: PointerEvent) {
-    const handle = ev.currentTarget as HTMLElement;
-    ev.preventDefault();
-    handle.setPointerCapture(ev.pointerId);
-    let ghost: HTMLElement | null = null;
-    const move = (e: PointerEvent) => {
-      if (!ghost) {
-        ghost = h('div', { class: 'drag-ghost' }, part.name);
-        document.body.append(ghost);
-      }
-      ghost.style.left = `${e.clientX}px`;
-      ghost.style.top = `${e.clientY}px`;
-    };
-    const end = (e: PointerEvent) => {
-      handle.removeEventListener('pointermove', move);
-      handle.removeEventListener('pointerup', end);
-      handle.removeEventListener('pointercancel', end);
-      ghost?.remove();
-      if (!ghost || e.type === 'pointercancel') return;
-      const rect = stage.canvas.getBoundingClientRect();
-      if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
-        addPart(part, vp.screenToWorld({ x: e.clientX - rect.left, y: e.clientY - rect.top }));
-      } else {
-        say('Lepaskan di atas kanvas untuk menambahkan bagian.', 'info');
-      }
-    };
-    handle.addEventListener('pointermove', move);
-    handle.addEventListener('pointerup', end);
-    handle.addEventListener('pointercancel', end);
-  }
+  // Hanya bilah cari yang tetap; pemilih model dan alat pilih-banyak ikut di dalam daftar agar area gulir memakai sisa tinggi panel.
+  const pHead = [modelDetails, pTools];
+  const partsPanel = h('div', { class: 'panel' }, pBar.el, pList);
 
   function partRow(part: Part, n: number, sheetName: string): HTMLElement {
     const bmp = bitmaps.get(part.assetId);
     const thumb = h('div', { class: 'thumb tiny' });
     if (bmp) lazyThumb(thumb, () => partThumbnail(bmp, part, 36), pList);
-    const grip = h(
-      'button',
-      {
-        type: 'button',
-        class: 'ibtn sm grip',
-        'aria-label': `Seret ${part.name} ke kanvas`,
-        title: 'Seret ke kanvas',
-        onpointerdown: (e: PointerEvent) => startLibraryDrag(part, e),
-      },
-      icon('move'),
-    );
     const lead = pMulti
       ? h('input', {
           type: 'checkbox',
@@ -858,7 +817,6 @@ export const assemblyView: View = async (ctx) => {
         h('span', { class: 'sub' }, `${categoryLabel(part.category)} · ${sheetName}`),
       ),
       n ? h('span', { class: 'chip used-chip', title: 'Dipakai di model aktif' }, `\u00d7${n}`) : null,
-      grip,
       ibtn('plus', `Tambah ${part.name} ke kanvas`, () => addPart(part), { cls: 'sm' }),
     );
   }
@@ -872,11 +830,11 @@ export const assemblyView: View = async (ctx) => {
     btnPickMode.classList.toggle('on', pMulti);
     btnAddPicked.hidden = !pMulti;
     if (groups.length === 0) {
-      replaceKeepScroll(pList, [pCount, h('p', { class: 'empty-note' }, 'Tidak ada bagian yang cocok dengan pencarian atau filter.')]);
+      replaceKeepScroll(pList, [...pHead, pCount, h('p', { class: 'empty-note' }, 'Tidak ada bagian yang cocok dengan pencarian atau filter.')]);
       return;
     }
     const searching = pQuery.trim() !== '' || pCat !== ALL_CATEGORIES;
-    const nodes: Node[] = [pCount];
+    const nodes: Node[] = [...pHead, pCount];
     for (const g of groups) {
       const asset = assets.find((a) => a.id === g.assetId);
       const name = asset?.name ?? 'Sprite sheet';
