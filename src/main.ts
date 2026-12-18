@@ -1,7 +1,10 @@
 import './style.css';
 import { registerSW } from 'virtual:pwa-register';
 import type { AppContext, Route } from './context';
-import { Store } from './storage/db';
+import { DB_VERSION, Store } from './storage/db';
+import { dbFailureHint, describeError, withTimeout } from './core/boot';
+import { diag } from './bootDiag';
+import { APP_VERSION } from './version';
 import { h } from './dom';
 import { createRouter } from './router';
 import { getStatus, setStatus, subscribeStatus } from './status';
@@ -32,29 +35,24 @@ const routes: Route[] = [
   { path: '/bagian', label: 'Bagian', icon: 'list', view: partsView, nav: false, parent: '/pustaka' },
 ];
 
-function fatal(root: HTMLElement, message: string) {
-  root.replaceChildren(
-    h(
-      'div',
-      { class: 'card error', role: 'alert' },
-      h('h1', {}, 'Aplikasi tidak dapat dimulai'),
-      h('p', {}, message),
-      h(
-        'p',
-        { class: 'muted' },
-        'Penyimpanan lokal (IndexedDB) diperlukan. Pastikan mode privat/penyimpanan tidak diblokir, lalu muat ulang.',
-      ),
-    ),
-  );
+function setupServiceWorker() {
+  // Kegagalan Service Worker tidak boleh menghalangi aplikasi: dibungkus try/catch dan dijalankan setelah aplikasi siap.
+  try {
+    registerSWUnsafe();
+  } catch (err) {
+    diag().add('peringatan', `Service Worker gagal disiapkan: ${describeError(err)}`);
+    setStatus({ swError: err instanceof Error ? err.message : String(err) });
+  }
 }
 
-function setupServiceWorker() {
+function registerSWUnsafe() {
   registerSW({
     immediate: true,
     onOfflineReady() {
       setStatus({ offlineReady: true });
     },
     onRegisterError(error) {
+      diag().add('peringatan', `Registrasi Service Worker gagal: ${describeError(error)}`);
       setStatus({ swError: error instanceof Error ? error.message : String(error) });
     },
   });
@@ -67,26 +65,48 @@ function setupServiceWorker() {
   });
 }
 
+/** Batas waktu tahap startup (ms); dapat dipersingkat oleh tes lewat window.__vtsTimeouts. */
+function limit(name: 'db' | 'meta' | 'view', fallback: number): number {
+  const o = (window as unknown as { __vtsTimeouts?: Partial<Record<string, number>> }).__vtsTimeouts;
+  return o?.[name] ?? fallback;
+}
+
 async function boot() {
+  const d = diag();
   const root = document.getElementById('app')!;
+  d.add('info', `VTuber Studio Mobile ${APP_VERSION}; base=${import.meta.env.BASE_URL}; skema DB v${DB_VERSION}`);
 
   let store: Store;
+  d.stage('Membuka database…');
   try {
-    store = await Store.open();
+    store = await withTimeout(
+      Store.open(undefined, {
+        blocked: () => d.add('peringatan', 'Pembaruan database tertahan oleh tab lain yang masih membuka versi lama.'),
+        blocking: () => d.add('peringatan', 'Tab ini menutup koneksi database karena tab lain memerlukan pembaruan.'),
+        terminated: () => d.add('peringatan', 'Koneksi database diputus oleh browser.'),
+      }),
+      limit('db', 10_000),
+      'Membuka database',
+      'Menunggu IndexedDB.',
+    );
   } catch (err) {
-    fatal(root, err instanceof Error ? err.message : String(err));
+    d.fail('Membuka database…', err, dbFailureHint(err));
     return;
   }
 
   // Pemulihan sesi: buka kembali proyek terakhir bila masih ada.
+  d.stage('Memeriksa proyek terakhir…');
   let currentProjectId: string | null = null;
   try {
-    const saved = await store.getMeta<string>(CURRENT_PROJECT_KEY);
-    if (saved && (await store.getProject(saved))) currentProjectId = saved;
-  } catch {
+    const saved = await withTimeout(store.getMeta<string>(CURRENT_PROJECT_KEY), limit('meta', 8_000), 'Memeriksa proyek terakhir');
+    if (saved && (await withTimeout(store.getProject(saved), limit('meta', 8_000), 'Memeriksa proyek terakhir'))) currentProjectId = saved;
+  } catch (err) {
+    // Tidak fatal: aplikasi tetap dibuka tanpa proyek aktif; penyebabnya dicatat untuk laporan.
+    d.add('peringatan', `Proyek terakhir tidak dapat dipulihkan: ${describeError(err)}`);
     currentProjectId = null;
   }
 
+  d.stage('Menyiapkan navigasi…');
   const badge = h('span', { class: 'badge', role: 'status' });
   const header = h(
     'header',
@@ -126,8 +146,19 @@ async function boot() {
     },
   }));
 
+  d.stage('Memuat halaman awal…');
+  try {
+    await withTimeout(router.start(), limit('view', 15_000), 'Memuat halaman awal');
+  } catch (err) {
+    d.add('peringatan', `Halaman awal gagal: ${describeError(err)}`);
+    d.fail('Memuat halaman awal…', err, 'Halaman awal tidak selesai dimuat.', main);
+    return;
+  }
+  d.ready();
   setupServiceWorker();
-  await router.start();
 }
 
-void boot();
+boot().catch((err) => {
+  // Jaring pengaman terakhir: error tak terduga pada boot() tidak boleh meninggalkan layar "Memuat aplikasi".
+  diag().fail(diag().stageName(), err, 'Terjadi error tak terduga saat startup.');
+});

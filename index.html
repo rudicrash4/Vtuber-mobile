@@ -8,6 +8,109 @@
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>VTuber Studio Mobile</title>
+    <script>
+      /* Diagnostik startup (klasik, tanpa modul): tetap berjalan walau bundel utama gagal dimuat/dieksekusi. */
+      (function () {
+        var w = window, t0 = Date.now();
+        var B = (w.__vts = { state: 'start', stageName: 'Memuat JavaScript…', error: '', log: [], app: 'VTuber Studio Mobile' });
+        function ts() { return ((Date.now() - t0) / 1000).toFixed(2) + 's'; }
+        function add(level, msg) { B.log.push(ts() + ' [' + level + '] ' + msg); if (B.log.length > 300) B.log.shift(); }
+        function describe(e) {
+          try {
+            if (!e) return 'tidak diketahui';
+            if (e.stack) return (e.name ? e.name + ': ' : '') + e.message + '\n' + e.stack;
+            if (e.message) return (e.name ? e.name + ': ' : '') + e.message;
+            return String(e);
+          } catch (x) { return 'error tidak dapat dideskripsikan'; }
+        }
+        B.add = add;
+        B.describe = describe;
+        B.stage = function (name) {
+          B.stageName = name; add('tahap', name);
+          var el = document.querySelector('.boot'); if (el) el.textContent = name;
+        };
+        B.ready = function () {
+          B.state = 'ready'; add('tahap', 'Aplikasi siap.');
+          document.documentElement.setAttribute('data-boot', 'ready');
+        };
+        B.report = function () {
+          var env = ['URL: ' + location.href, 'UA: ' + navigator.userAgent, 'Online: ' + navigator.onLine,
+            'ServiceWorker: ' + ('serviceWorker' in navigator ? (navigator.serviceWorker.controller ? 'mengendalikan halaman' : 'tidak mengendalikan halaman') : 'tidak didukung'),
+            'IndexedDB: ' + (w.indexedDB ? 'tersedia' : 'tidak tersedia')];
+          return ['Laporan startup ' + B.app, 'Status: ' + B.state, 'Tahap terakhir: ' + B.stageName, B.error ? 'Error: ' + B.error : '', ''].concat(env, ['', 'Log:'], B.log).join('\n');
+        };
+        function copy(text, btn) {
+          function done(ok) { btn.textContent = ok ? 'Log disalin' : 'Salin manual: tekan lama pada kotak log'; }
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(function () { done(true); }, function () { fallback(); }); return; }
+          } catch (x) {}
+          fallback();
+          function fallback() {
+            try {
+              var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+              document.body.appendChild(ta); ta.select(); var ok = document.execCommand('copy'); document.body.removeChild(ta); done(ok);
+            } catch (x) { done(false); }
+          }
+        }
+        function el(tag, attrs, text) {
+          var n = document.createElement(tag);
+          for (var k in attrs) n.setAttribute(k, attrs[k]);
+          if (text) n.textContent = text; return n;
+        }
+        B.show = function (title, message, target) {
+          var host = target || document.getElementById('app') || document.body;
+          var card = el('div', { class: 'card error boot-fail', role: 'alert', 'data-testid': 'boot-fail' });
+          card.appendChild(el('h1', {}, title || 'Aplikasi tidak dapat dimulai'));
+          card.appendChild(el('p', {}, message || B.error || 'Startup tidak selesai.'));
+          card.appendChild(el('p', { class: 'muted' }, 'Tahap yang gagal: ' + B.stageName));
+          var pre = el('pre', { class: 'boot-log', tabindex: '0' }); pre.textContent = B.report(); card.appendChild(pre);
+          var row = el('div', { class: 'row wrap' });
+          var bc = el('button', { type: 'button', class: 'btn primary', 'data-testid': 'copy-log' }, 'Salin Log');
+          bc.onclick = function () { copy(B.report(), bc); };
+          var br = el('button', { type: 'button', class: 'btn' }, 'Muat ulang');
+          br.onclick = function () { location.reload(); };
+          var bs = el('button', { type: 'button', class: 'btn', 'data-testid': 'reset-cache' }, 'Bersihkan cache aplikasi');
+          bs.onclick = function () {
+            bs.disabled = true; bs.textContent = 'Membersihkan…';
+            var jobs = [];
+            try { if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); })); } catch (x) {}
+            try { if (w.caches && caches.keys) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })); } catch (x) {}
+            Promise.all(jobs).then(function () { location.reload(); }, function () { location.reload(); });
+          };
+          row.appendChild(bc); row.appendChild(br); row.appendChild(bs); card.appendChild(row);
+          card.appendChild(el('p', { class: 'muted small' }, 'Bersihkan cache hanya menghapus cache aplikasi dan Service Worker. Proyek dan aset Anda (IndexedDB) tidak dihapus.'));
+          host.replaceChildren(card);
+        };
+        B.fail = function (stage, err, message, target) {
+          B.state = 'failed'; if (stage) B.stageName = stage; B.error = describe(err);
+          add('GAGAL', (stage || '') + ': ' + B.error);
+          B.show('Aplikasi tidak dapat dimulai', message, target);
+        };
+        w.addEventListener('error', function (ev) {
+          var t = ev.target;
+          if (t && t !== w && (t.src || t.href)) { add('muat-gagal', t.tagName + ' ' + (t.src || t.href)); if (B.state !== 'ready' && t.tagName === 'SCRIPT') B.fail('Memuat JavaScript…', new Error('Gagal memuat ' + t.src), 'Berkas JavaScript aplikasi tidak dapat dimuat.'); return; }
+          add('error', ev.message + ' @' + ev.filename + ':' + ev.lineno + ':' + ev.colno + (ev.error && ev.error.stack ? '\n' + ev.error.stack : ''));
+          if (B.state !== 'ready' && B.state !== 'failed') B.fail(B.stageName, ev.error || new Error(ev.message), 'Terjadi error JavaScript sebelum aplikasi siap.');
+        }, true);
+        w.addEventListener('unhandledrejection', function (ev) {
+          add('unhandledrejection', describe(ev.reason));
+          if (B.state !== 'ready' && B.state !== 'failed') B.fail(B.stageName, ev.reason, 'Terjadi kegagalan asinkron sebelum aplikasi siap.');
+        });
+        // Penjaga: bila belum siap setelah batas waktu, jangan biarkan layar berhenti pada "Memuat aplikasi".
+        setTimeout(function () {
+          if (B.state === 'ready' || B.state === 'failed') return;
+          var s = document.querySelector('script[type="module"][src]');
+          function finish(info) {
+            add('periksa', info);
+            B.fail(B.stageName, new Error('Startup tidak selesai dalam ' + Math.round((w.__vtsWatchdogMs || 20000) / 1000) + ' detik'), 'Aplikasi tidak selesai dimulai. ' + info);
+          }
+          if (s && w.fetch) {
+            fetch(s.src, { cache: 'no-store' }).then(function (r) { finish('Berkas utama ' + s.src + ' -> HTTP ' + r.status + ', ' + (r.headers.get('content-type') || 'tanpa content-type') + '.'); }, function (e) { finish('Berkas utama ' + s.src + ' tidak dapat diambil: ' + describe(e)); });
+          } else finish('Berkas utama tidak ditemukan di halaman.');
+        }, w.__vtsWatchdogMs || 20000);
+        add('info', 'Halaman dimuat; menunggu modul utama.');
+      })();
+    </script>
   </head>
   <body>
     <div id="app">

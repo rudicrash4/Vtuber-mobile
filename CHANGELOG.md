@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.6.3] — Diagnostik startup dan startup yang tahan gagal
+
+Laporan: situs GitHub Pages versi 0.6.2 berhenti pada tulisan "Memuat aplikasi" (juga di Incognito/browser lain).
+
+### Status diagnosis (jujur)
+- **Penyebab pasti belum dapat direproduksi di lingkungan pengembangan** (Pages dan registry npm tidak dapat diakses dari sini; build Vite sesungguhnya tidak bisa dijalankan). Yang sudah dibuktikan: build produksi (minify, code splitting, base `/Vtuber-mobile/`, `idb` asli, `ag-psd`) membuka aplikasi sampai siap di Chromium; tidak ada siklus impor; tidak ada akses API browser pada tingkat modul; migrasi DB v3 → v4 dan pembuatan DB baru normal; semua berkas rujukan `index.html` ada.
+- Karena itu perubahan ini membuat kegagalan startup **terlihat dan terlaporkan**: pada perangkat yang bermasalah, layar kini menampilkan tahap yang gagal, error asli beserta stack, dan tombol Salin Log, sehingga penyebab sebenarnya dapat dipastikan dari log tersebut.
+
+### Ditambahkan
+- Skrip diagnostik inline di `index.html` (klasik, tidak bergantung bundel): mencatat tahap startup, `window.error`, kegagalan memuat `<script>`, `unhandledrejection`; menampilkan panel gagal dengan tahap, error, stack, info lingkungan, tombol **Salin Log**, **Muat ulang**, dan **Bersihkan cache aplikasi** (hanya Service Worker dan Cache Storage; IndexedDB/proyek tidak disentuh).
+- Penjaga waktu 20 detik: bila belum siap, memeriksa berkas JS utama (HTTP status dan content-type) lalu menampilkan panel, tidak lagi diam pada "Memuat aplikasi".
+- `main.ts` bertahap dengan status: Memuat JavaScript, Membuka database, Memeriksa proyek terakhir, Menyiapkan navigasi, Memuat halaman awal, Aplikasi siap. Tiap tahap berbatas waktu (database 10 dtk, halaman awal 15 dtk).
+- `Store.open` menerima hook `blocked`/`blocking`/`terminated`: pembaruan skema yang tertahan tab lain dicatat, dan tab yang menahan menutup koneksinya agar tab baru tidak macet. Tidak ada data yang dihapus.
+- Pendaftaran Service Worker dipindah ke sesudah aplikasi siap dan dibungkus try/catch: kegagalan SW tidak menghalangi aplikasi.
+- Kegagalan memulihkan proyek terakhir tidak lagi fatal (dicatat sebagai peringatan).
+- `src/core/boot.ts` (+ tes): `withTimeout`, `describeError`, `formatReport`, `dbFailureHint`.
+- **Uji browser otomatis** `e2e/startup.mjs` (Playwright/Chromium), dijalankan di CI terhadap build Vite (`vite preview`, base `/Vtuber-mobile/`) dan di workflow Deploy terhadap situs Pages yang baru ter-deploy: berkas build ada, JS/CSS dilayani benar, startup mencapai "siap", halaman utama tampil, tanpa error konsol; SW diblokir atau registrasi SW melempar error tetap siap; IndexedDB melempar error, IndexedDB macet karena koneksi versi lama (skenario nyata), JS utama gagal dimuat, JS melempar error, dan JS yang tidak pernah memanggil siap semuanya menampilkan panel gagal + Salin Log; migrasi v3 → v4 tidak menghapus proyek lama.
+
+### Batasan
+- Belum diuji di Samsung Galaxy A07 / Android 16 fisik; uji browser di CI memakai Chromium desktop.
+- Pembaruan versi: bila tab lama masih terbuka dengan versi database lebih lama, tab baru menunggu sampai batas waktu, lalu panel menjelaskan agar tab lama ditutup.
+
 ## [0.6.2] — Perbaikan scroll Rakit dan PSD sebagai satu aset karakter
 
 ### Diperbaiki

@@ -79,8 +79,26 @@ async function pruneModels(tx: unknown, projectId: string, validParts: Set<strin
 export class Store implements MetaStore {
   private constructor(private readonly db: IDBPDatabase<StudioSchema>) {}
 
-  static async open(name: string = DB_NAME): Promise<Store> {
+  /**
+   * `hooks.blocked`: pembaruan skema tertahan koneksi lama di tab lain; `hooks.blocking`: tab ini menahan pembaruan di tab lain
+   * (koneksi ditutup agar tab baru tidak macet). Tidak ada data yang dihapus oleh kedua jalur ini.
+   */
+  static async open(
+    name: string = DB_NAME,
+    hooks: { blocked?: () => void; blocking?: () => void; terminated?: () => void } = {},
+  ): Promise<Store> {
+    let dbRef: IDBPDatabase<StudioSchema> | undefined;
     const db = await openDB<StudioSchema>(name, DB_VERSION, {
+      blocked: () => hooks.blocked?.(),
+      blocking: () => {
+        hooks.blocking?.();
+        try {
+          dbRef?.close();
+        } catch {
+          /* sudah tertutup */
+        }
+      },
+      terminated: () => hooks.terminated?.(),
       upgrade(database, oldVersion) {
         if (oldVersion < 1) {
           database.createObjectStore('projects', { keyPath: 'id' });
@@ -105,6 +123,7 @@ export class Store implements MetaStore {
         }
       },
     });
+    dbRef = db;
     return new Store(db);
   }
 

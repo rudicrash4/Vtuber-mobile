@@ -82,3 +82,20 @@ jobs:
           done
           curl -fsS "${SITE_URL}" | grep -q "VTuber Studio Mobile"
           echo "Verifikasi HTTP berhasil."
+
+      # Browser sungguhan terhadap situs yang baru ter-deploy: memastikan aplikasi benar-benar terbuka, bukan hanya HTTP 200.
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Pasang Playwright
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@^1.49.0
+          npx playwright install --with-deps chromium
+
+      - name: Uji startup di situs yang ter-deploy
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: node e2e/startup.mjs "$SITE_URL" -
