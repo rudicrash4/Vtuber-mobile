@@ -100,6 +100,7 @@ export const homeView: View = async (ctx) => {
         statusItem(true, 'Fase 5: Animasi dan Physics (preset, ekspresi, mulut, rambut/aksesori bergerak)'),
         statusItem(true, 'Fase 5.1: UI Animasi ringkas, kamera lebih cepat tampil, arsitektur modular'),
         statusItem(true, 'Fase 6: banyak model per proyek, pustaka aset per sprite sheet, gizmo transformasi, pilih tembus'),
+        statusItem(true, 'Fase 6.2: PSD sebagai satu aset karakter, tambah ke Rakitan satu aksi; scroll daftar bagian diperbaiki'),
         statusItem(true, 'Fase 6.1: impor PSD ke Pustaka (pilih layer, nama, kategori; posisi dan urutan dipertahankan)'),
         statusItem(false, 'Live Studio dan ekspor: belum tersedia'),
       ),

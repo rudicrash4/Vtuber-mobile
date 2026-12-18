@@ -186,6 +186,7 @@ describe('runPsdImport', () => {
     expect(parts[0].h).toBe(6);
     expect(parts[1].source).toMatchObject({ left: -4, top: 0, stack: 1 });
     expect(parts[1].category).toBe('head');
+    expect(parts[0].source!.hidden).toBe(false);
     expect(committed[0][0].asset.origin).toMatchObject({ kind: 'psd', docW: 100, layerCount: 2 });
     expect(st.created).toBe(1);
     expect(st.disposed).toBe(1);
@@ -194,8 +195,10 @@ describe('runPsdImport', () => {
   it('layer tersembunyi dapat diimpor bila dipilih pengguna', async () => {
     const { s } = fakeSession(d, px);
     const { f } = fakeAtlas();
-    const res = await runPsdImport({ ...base, session: s, choices: [ch(hid)], atlas: f, sink: { commit: async () => {} } });
+    let committedHidden = false;
+    const res = await runPsdImport({ ...base, session: s, choices: [ch(hid)], atlas: f, sink: { commit: async (i) => { committedHidden = i[0].parts[0].source!.hidden === true; } } });
     expect(res.parts).toBe(1);
+    expect(committedHidden).toBe(true);
   });
   it('rollback: sink gagal -> galat sampai ke pemanggil dan kanvas dilepas', async () => {
     const { s } = fakeSession(d, px);

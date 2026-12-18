@@ -181,6 +181,7 @@ export async function runPsdImport(o: ImportOptions): Promise<ImportResult> {
           layerName: entry.node.name,
           opacity: entry.node.opacity,
           blendMode: entry.node.blendMode,
+          hidden: entry.effectiveHidden,
         };
         parts.push({ id: o.newId(), name: c.name, category: c.category, x: p.x, y: p.y, w: p.w, h: p.h, source });
         done++;

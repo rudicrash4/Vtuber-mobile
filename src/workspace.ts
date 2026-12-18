@@ -2,7 +2,7 @@
 //
 // Ponsel  : header ringkas, kanvas mengisi layar, toolbar tetap di bawah (mudah dijangkau jempol),
 //           panel berupa bottom sheet yang bisa dibuka, ditutup, dan diubah ukurannya.
-// Lebar   : (>= 900px) panel kiri | kanvas | panel kanan; kedua panel dapat disembunyikan.
+// Lebar   : (>= 900px, atau landscape pendek >= 640px) panel kiri | kanvas | panel kanan; kedua panel dapat disembunyikan.
 // Halaman tidak pernah menjadi satu scroll panjang; hanya isi panel yang boleh menggulir.
 
 import { h } from './dom';
@@ -62,7 +62,8 @@ export interface Workspace {
   dispose(): void;
 }
 
-const WIDE_QUERY = '(min-width: 900px)';
+// Layar lebar, atau HP landscape (pendek): panel di samping kanvas, bukan bottom sheet yang menyempitkan daftar.
+const WIDE_QUERY = '(min-width: 900px), (min-width: 640px) and (max-height: 500px)';
 const SHEET_KEY = 'vts.sheetH';
 const SHEET_MIN = 120;
 const SETTINGS_ID = '__pengaturan';
@@ -192,13 +193,16 @@ export function createWorkspace(opts: WorkspaceOptions): Workspace {
   // ---------- Ukuran bottom sheet ----------
   function maxSheetH(): number {
     const mainH = main.getBoundingClientRect().height;
-    return Math.max(SHEET_MIN, mainH - 140);
+    // layar pendek (HP landscape): kanvas boleh menyempit agar daftar di sheet tetap punya ruang gulir
+    const reserve = window.innerHeight < 500 ? 64 : 140;
+    return Math.max(SHEET_MIN, mainH - reserve);
   }
   /** Menerapkan tinggi yang diinginkan, dibatasi ruang yang tersedia (nilai keinginan tidak berubah). */
   function applySheetH() {
     // tanpa pilihan pengguna: sekitar separuh area kerja agar daftar punya ruang dan kanvas tetap terlihat
     // mode ringkas memberi lebih banyak ruang untuk pratinjau karakter
-    const want = sheetH ?? Math.min(520, Math.max(240, main.getBoundingClientRect().height * (compact ? 0.42 : 0.55)));
+    const short = window.innerHeight < 500;
+    const want = sheetH ?? (short ? 9999 : Math.min(520, Math.max(240, main.getBoundingClientRect().height * (compact ? 0.42 : 0.55))));
     const shown = Math.max(SHEET_MIN, Math.min(want, maxSheetH()));
     root.style.setProperty('--sheet-h', `${Math.round(shown)}px`);
   }

@@ -1,6 +1,13 @@
 # Fase 6.2 — PSD sebagai aset karakter berlapis
 
-Status: **rancangan implementasi; belum dirilis**. Dokumen ini menetapkan perubahan dari perilaku atlas pada hasil impor PSD.
+Status: **diimplementasikan (0.6.2)**, menunggu review PR. Bagian implementasi di bawah; rancangan awal dipertahankan sebagai acuan. Pembeda dari rancangan: penyimpanan tetap atlas + bagian per layer (lihat Batasan).
+
+## Laporan implementasi
+- `src/core/psdPlacement.ts` (murni, teruji): PSD → layer rakitan pada koordinat dokumen, urutan, opacity, visibilitas, grup bersarang; tidak menimpa/menggandakan.
+- `src/psdPreview.ts` + kartu Pustaka: satu kartu per aset PSD, pratinjau komposisi dokumen.
+- Rakit: tombol Tambah semua layer PSD; Susun otomatis dan Tambah memakai posisi PSD; tombol geser per baris dihapus; header panel tidak lagi memakan area gulir.
+- Batasan tersisa: atlas > 4096 px menjadi beberapa kartu; mask/blend/clipping/efek tidak diterapkan; pratinjau komposit mengabaikan blend mode; belum Android fisik.
+
 
 ## Tujuan
 
@@ -70,4 +77,3 @@ PSD yang diimpor harus menjadi satu entri aset karakter di Pustaka, bukan sekump
 - Ini bukan integrasi Live2D Cubism SDK dan bukan format MOC3.
 - Efek Photoshop, adjustment, smart object, clipping, mask, blend mode, teks, dan vektor hanya didukung jika hasilnya dapat direproduksi dengan benar; selain itu tampilkan batasan.
 - File PSD tidak dikirim ke server. Parsing dan penyimpanan dilakukan lokal.
-- Versi 0.6.2 hanya boleh ditetapkan setelah implementasi dan CI selesai.

@@ -359,3 +359,12 @@ Label: **confirmed** = diminta pengguna; **rekomendasi teknis**; **asumsi**; **t
 - Tidak mengubah rakitan/rig otomatis — **confirmed** / **teruji**.
 - PSB, penerapan mask/blend/clipping/effects, Worker, pembatalan di tengah parse, 32-bit — **belum diimplementasikan**.
 - Batas ukuran Android entry-level — **asumsi konservatif, belum diukur di perangkat**.
+
+## 18. Keputusan Fase 6.2 — Scroll Rakit dan PSD satu aset (0.6.2)
+- Daftar bagian di Rakit dapat digulir dengan sentuhan; panel Bagian hanya pustaka (cari/pilih/tambah) — **confirmed** / **teruji** (Chromium, sentuhan CDP; belum Android fisik).
+- Penyebab: header panel memakan tinggi sheet; pegangan geser per baris dihapus — **teruji**.
+- Pengaturan urutan layer (panel Layer) dan hierarki bone tidak diubah — **confirmed**.
+- PSD = satu kartu aset + pratinjau komposisi; "Tambah ke Rakitan" memasukkan semua layer sesuai posisi/urutan/opacity/visibilitas/grup PSD — **teruji** (unit + Chromium).
+- Penyimpanan tetap atlas + bagian per layer (bukan blob per layer) — **keputusan implementasi**; PSD > 4096 px atlas menjadi beberapa kartu — **batasan**.
+- Rigging layer PSD secara terpisah: layer PSD adalah Layer/Part biasa; tes rigging otomatis memakai data non-PSD (e2e Fase 6) — **tidak diuji langsung dengan PSD**.
+- Android fisik/Android 16 — **belum diuji**.

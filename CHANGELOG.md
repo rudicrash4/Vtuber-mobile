@@ -1,22 +1,29 @@
 # Changelog
 
-## [Dalam pengerjaan] — Fase 6.2: PSD berlapis (target 0.6.2)
+## [0.6.2] — Perbaikan scroll Rakit dan PSD sebagai satu aset karakter
 
-### Dikerjakan
-- Memperbaiki area scroll pemilih layer PSD untuk interaksi sentuh di layar mobile.
-- Menambahkan spesifikasi implementasi PSD berlapis di [docs/FASE-6.2-PSD-LAYERED.md](docs/FASE-6.2-PSD-LAYERED.md).
-- Fitur Susun Otomatis di Assembly kini menempatkan bagian PSD memakai koordinat kanvas sumber dan urutan tumpukan; opacity sumber diterapkan ke layer rakitan.
+### Diperbaiki
+- **Scroll daftar bagian di Rakit (HP):** header panel (pemilih model, pencarian, tombol pilih-banyak, filter) memakan hampir seluruh tinggi bottom sheet sehingga area gulir hanya ±39 px pada 360×640. Kini hanya bilah cari yang tetap; pemilih model dan alat pilih-banyak ikut menggulir di dalam daftar; area filter dibatasi 45% tinggi panel; `touch-action: pan-y` pada area gulir. Pada HP landscape pendek (lebar ≥ 640 px, tinggi ≤ 500 px) panel tampil di samping kanvas, bukan bottom sheet. Diverifikasi dengan sentuhan nyata (CDP touchStart/Move/End) di Chromium.
+- Tombol geser per baris pada daftar bagian dihapus (memakai `preventDefault` + pointer capture sehingga mengganggu gestur scroll).
 
-### Belum selesai
-- PSD sebagai satu aset Pustaka dengan preview komposit.
-- Penyimpanan pohon layer/grup dan piksel setiap layer secara terpisah.
-- Penyimpanan satu bundle PSD sebagai satu aset Pustaka dengan preview komposit dan layer independen (masih memakai atlas pada tahap ini).
-- Tes regresi, typecheck, build, dan validasi perangkat.
+### Dihapus (hanya di panel Bagian/Pustaka Rakit)
+- Fitur "seret bagian ke kanvas" lewat pegangan per baris. Panel Bagian kini hanya pustaka untuk mencari, memilih, dan menambahkan (tombol Tambah, Pilih banyak, Susun otomatis).
+- **Tidak diubah:** pengaturan urutan layer di panel Layer Rakit, serta hierarki/urutan bone di Bone Rigging.
 
-> Versi aplikasi tetap 0.6.1 sampai implementasi Fase 6.2 dan pemeriksaan CI selesai.
+### Ditambahkan / diubah (PSD)
+- Satu file PSD tampil sebagai **satu kartu aset (label PSD)** di Pustaka dengan **pratinjau komposisi dokumen** (layer digambar pada posisi, urutan, opacity, dan visibilitas PSD), bukan strip atlas. Tombol Slicing disembunyikan untuk aset PSD agar metadata layer tidak rusak.
+- **Tambah ke Rakitan** (kartu Pustaka) dan **Tambah semua layer PSD** (panel Bagian Rakit): semua layer masuk sekaligus pada koordinat dokumen (pusat dokumen = 0,0), urutan tumpukan, opacity, visibilitas, dan grup (path induk, termasuk grup bersarang) dari PSD. Setiap layer tetap bagian independen (tidak diratakan) yang dapat dipilih dan di-rig sendiri. Tidak menimpa rakitan/rig yang ada dan tidak menggandakan layer yang sudah ada. Logika murni di `src/core/psdPlacement.ts`.
+- Impor PSD tidak lagi mengubah rakitan otomatis; penambahan terjadi saat pengguna menambahkan aset PSD ke Rakitan.
+- Metadata `PartSource.hidden` (opsional; aset PSD 6.1 lama dianggap terlihat).
+- Tes: `psdPlacement.test.ts`, pipeline (hidden), e2e Chromium (scroll sentuh, kartu PSD, komposit, tambah ke rakitan, refresh).
 
+### Batasan
+- Penyimpanan tetap atlas PNG per impor + bagian per layer (bukan satu blob per layer); PSD yang atlasnya melebihi 4096 px dipecah menjadi beberapa aset sehingga tampil sebagai beberapa kartu.
+- Efek Photoshop, adjustment, smart object, clipping, mask, blend mode, teks, dan vektor tidak diterapkan ke piksel (peringatan ditampilkan saat impor). Pratinjau komposit mengabaikan blend mode.
+- Grup PSD menjadi kelompok rakitan: menggeser satu anggota menggeser seluruh kelompok (dapat dipisahkan).
+- Belum diuji di Android fisik.
 
-## [Belum dirilis] — Fase 6.1: Impor PSD ke Pustaka (0.6.1)
+## [0.6.1] — Fase 6.1: Impor PSD ke Pustaka
 
 ### Ditambahkan
 - Tombol **Impor PSD** di Pustaka (di samping impor PNG): membaca struktur layer/grup, daftar berhirarki (lipat/buka, centang tiga keadaan), pratinjau per layer, pilih layer, ganti nama dan kategori, tampilkan layer tersembunyi, estimasi memori, progres dan tombol Batal.

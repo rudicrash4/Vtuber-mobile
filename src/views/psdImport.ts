@@ -1,7 +1,6 @@
 // Layar impor PSD (Fase 6.1). Dibuka dari halaman Pustaka; hasil masuk ke pustaka yang sama dengan impor PNG.
 // Tidak mengubah rakitan/rig aktif: pengguna sendiri yang menambahkan aset ke rakitan.
 import type { Store } from '../storage/db';
-import { newLayerFromPart, type LayerGroup } from '../core/model';
 import { h } from '../dom';
 import { icon } from '../icons';
 import { CATEGORIES, categoryLabel } from '../core/categories';
@@ -225,60 +224,20 @@ export function openPsdImport(file: File, c: Ctx): () => void {
       busy = true;
       showProgress('Mengimpor…', 0, choices.length);
       try {
-        let importedAssetIds: string[] = [];
         const res = await runPsdImport({
           session: s,
           choices,
           atlas: browserAtlasFactory,
-          sink: { commit: async (items) => {
-            const saved = await c.store.addAssetsWithParts(c.projectId, items);
-            importedAssetIds = saved.map((asset) => asset.id);
-          } },
+          sink: { commit: async (items) => { await c.store.addAssetsWithParts(c.projectId, items); } },
           newId: () => crypto.randomUUID(),
           signal: ac.signal,
           onProgress: (p) => showProgress(`Tahap: ${p.phase}`, p.done, p.total),
           yieldToUi: () => new Promise((r) => setTimeout(r, 0)),
         });
 
-        // Layer PSD langsung masuk ke rakitan aktif pada koordinat kanvas sumber.
-        // Bagian tetap berupa sprite independen sehingga bisa dipilih dan dirig satu per satu.
-        const importedParts = (await Promise.all(importedAssetIds.map((id) => c.store.listPartsByAsset(id)))).flat();
-        const model = await c.store.getActiveModel(c.projectId);
-        const current = await c.store.getAssembly(model.id);
-        const layers = [...(current?.layers ?? [])];
-        const groups: LayerGroup[] = [...(current?.groups ?? [])];
-        const groupIds = new Map<string, string>();
-        const orderedParts = importedParts
-          .filter((part) => part.source?.kind === 'psd')
-          .sort((a, b) => (a.source!.stack - b.source!.stack));
-        for (const part of orderedParts) {
-          const source = part.source!;
-          let groupId: string | null = null;
-          if (source.path.length) {
-            const groupName = source.path.join(' / ');
-            groupId = groupIds.get(groupName) ?? groups.find((g) => g.name === groupName)?.id ?? crypto.randomUUID();
-            groupIds.set(groupName, groupId);
-            if (!groups.some((g) => g.id === groupId)) groups.push({ id: groupId, name: groupName });
-          }
-          const x = source.left + part.w / 2 - source.docW / 2;
-          const y = source.top + part.h / 2 - source.docH / 2;
-          const layer = newLayerFromPart(crypto.randomUUID(), part, x, y);
-          layer.opacity = source.opacity;
-          layer.groupId = groupId;
-          layers.push(layer);
-        }
-        if (orderedParts.length) {
-          await c.store.saveAssembly(model.id, {
-            projectId: c.projectId,
-            layers,
-            groups,
-            updatedAt: Date.now(),
-          });
-        }
-
         const lines = [
-          `${res.parts} layer PSD diimpor dan ditambahkan ke rakitan aktif pada posisi kanvas aslinya.`,
-          `${res.assets} aset atlas tersimpan di Pustaka; setiap bagian tetap dapat dipilih dan di-rig secara terpisah.`,
+          `${res.parts} layer disimpan sebagai satu aset PSD di Pustaka. Rakitan dan rig tidak diubah.`,
+          'Tekan "Tambah ke Rakitan" pada kartu PSD untuk memasukkan semua layer pada posisi dokumen aslinya.',
           ...res.skipped.map((k) => `Dilewati: ${k.name} (${k.reason})`),
         ];
         c.notify(res.skipped.length ? 'warn' : 'ok', `${file.name}: berhasil diimpor`, lines);
