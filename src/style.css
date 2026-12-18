@@ -482,3 +482,8 @@ input[type='search'] {
 .sheet-actions .btn { width: 100%; min-height: 44px; }
 .psd-comp { display: block; width: 100%; height: 100%; object-fit: contain; background-color: #2a2940; }
 .badge-psd { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--accent); color: var(--accent-ink); margin-left: 6px; vertical-align: middle; }
+
+/* ---- Diagnostik startup ---- */
+.boot-fail { margin: 16px; }
+.boot-log { max-height: 40vh; overflow: auto; font-size: 11px; line-height: 1.4; white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px; user-select: text; }
+.boot-fail .btn { min-height: 44px; }

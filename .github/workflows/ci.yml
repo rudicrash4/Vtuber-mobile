@@ -49,3 +49,14 @@ jobs:
           ls dist/mediapipe/wasm/*.wasm
           grep -q "vts-tracking-assets-v1" dist/sw.js
           du -sh dist dist/models dist/mediapipe
+
+      # Uji startup di browser sungguhan (bukan sekadar HTTP 200): aplikasi harus mencapai status siap di base URL Pages,
+      # dan kegagalan IndexedDB / JavaScript / Service Worker harus tampil sebagai error, bukan loading tanpa akhir.
+      - name: Pasang Chromium untuk uji browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Uji startup di browser (build produksi, base /Vtuber-mobile/)
+        run: |
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort > preview.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:4173/Vtuber-mobile/ && break; sleep 1; done; cat preview.log
+          npm run test:startup
