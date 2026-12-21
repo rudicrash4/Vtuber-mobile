@@ -67,8 +67,8 @@ await page.waitForSelector('html[data-boot="ready"]', { timeout: 20000 });
 const openPanel = async () => {
   const sum = page.locator('details.model-details > summary');
   // Di layar sempit panel Bagian (tempat panel Model) berada di tab yang tertutup.
-  const tab = page.locator('button.tab:has-text("Bagian"), [role="tab"]:has-text("Bagian")').first();
-  await tab.waitFor({ state: 'attached', timeout: 15000 });
+  const tab = page.locator('nav.ws-toolbar [data-panel="bagian"]');
+  await tab.waitFor({ timeout: 15000 });
   if (!(await sum.isVisible())) await tab.click({ timeout: 10000 });
   await sum.waitFor({ timeout: 15000 });
   if (!(await page.locator('details.model-details').evaluate((d) => d.open))) await sum.click();
