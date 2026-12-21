@@ -13,7 +13,7 @@ function memStore(): MetaStore & { data: Map<string, unknown> } {
     async deleteMeta(k: string) { data.delete(k); },
   };
 }
-const f: FaceFeatures = { headX: 0.1, headY: 0, yaw: 0, pitch: 0.55, roll: 0, eyeOpenL: 0.9, eyeOpenR: 0.9, gazeX: 0, gazeY: 0, mouthOpen: 0, smile: 0, mouthWidth: 0.5, browUp: 0, browDown: 0 };
+const f: FaceFeatures = { headX: 0.1, headY: 0, yaw: 0, pitch: 0.55, roll: 0, eyeOpenL: 0.9, eyeOpenR: 0.9, gazeX: 0, gazeY: 0, mouthOpen: 0, smile: 0, mouthWidth: 0.5, browUp: 0, browDown: 0, squint: 0 };
 
 describe('penyimpanan tracking', () => {
   it('belum ada data: bawaan', async () => {

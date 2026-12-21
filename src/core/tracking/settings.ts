@@ -43,6 +43,58 @@ export const PART_LABELS: Record<PartKey, string> = {
   mouth: 'Mulut',
 };
 
+/**
+ * Pengaturan Head Rig dan Eye Rig (Fase 6.3). Semua sudut dalam derajat; nilai ternormalisasi -1..1 hasil
+ * kalibrasi dipetakan ke sudut ini, jadi kepala tidak pernah berputar melebihi batas yang dipilih.
+ */
+export interface RigSettings {
+  head: {
+    /** Head Angle X (menoleh) maksimum */
+    yawMax: number;
+    /** Head Angle Y (menunduk/mendongak) maksimum */
+    pitchMax: number;
+    /** Head Angle Z (miring) maksimum, dibagi ke bone kepala dan leher */
+    rollMax: number;
+    /** kekuatan deformasi 2.5D (pergeseran paralaks dan penyempitan mata/mulut) 0..1 */
+    deform: number;
+    /** porsi pergeseran badan dari posisi kepala di frame 0..1 (0 = kepala hanya memutar) */
+    move: number;
+  };
+  eyes: {
+    /** kedipan mengikuti kamera (terpisah dari kedip otomatis di pengaturan animasi) */
+    trackingBlink: boolean;
+    /** mata dianggap menutup di bawah nilai ini (0..1 keterbukaan) */
+    blinkClose: number;
+    /** mata dianggap membuka kembali di atas nilai ini; harus lebih besar dari blinkClose (histeresis) */
+    blinkOpen: number;
+    /** porsi ruang gerak bebas pupil di dalam mata 0.2..1 */
+    pupilRange: number;
+    pupil: {
+      /** kedua pupil memakai ukuran yang sama */
+      sync: boolean;
+      /** ukuran manual -1..1 (0 = ukuran asli); ditambahkan pada ukuran dari ekspresi */
+      size: number;
+      /** ukuran pupil kanan (layar) bila sync = false */
+      sizeR: number;
+      /** skala minimum/maksimum terhadap ukuran asli sprite */
+      min: number;
+      max: number;
+    };
+  };
+  brows: {
+    /** porsi gerak alis 0.2..1 */
+    range: number;
+  };
+}
+
+export function defaultRigSettings(): RigSettings {
+  return {
+    head: { yawMax: 14, pitchMax: 8, rollMax: 12, deform: 0.6, move: 0.2 },
+    eyes: { trackingBlink: true, blinkClose: 0.35, blinkOpen: 0.6, pupilRange: 0.6, pupil: { sync: true, size: 0, sizeR: 0, min: 0.7, max: 1.35 } },
+    brows: { range: 0.8 },
+  };
+}
+
 export interface TrackingSettings {
   version: number;
   mode: TrackingMode;
@@ -51,6 +103,10 @@ export interface TrackingSettings {
   smoothing: number;
   /** pengali 0..2 */
   sensitivity: { global: number; head: number; eyes: number; mouth: number; body: number };
+  /** 0..1: kekuatan penstabil (zona mati + pita tahan). 0 = mati, 0,5 = bawaan, 1 = kuat (avatar sangat diam) */
+  stability: number;
+  /** Head Rig dan Eye Rig */
+  rig: RigSettings;
   /** 0.2..1: porsi batas rotasi bone yang boleh dipakai tracking */
   range: number;
   /** detik untuk kembali ke netral saat tracking hilang/berhenti */
@@ -73,7 +129,9 @@ export function defaultSettings(): TrackingSettings {
     version: SETTINGS_VERSION,
     mode: 'smooth',
     profile: 'balanced',
-    smoothing: 0.55,
+    smoothing: 0.65,
+    stability: 0.5,
+    rig: defaultRigSettings(),
     sensitivity: { global: 1, head: 1, eyes: 1, mouth: 1, body: 1 },
     range: 0.8,
     lostRecovery: 0.8,
@@ -103,6 +161,8 @@ export function sanitizeSettings(raw: unknown): TrackingSettings {
   out.smoothing = num(r.smoothing, 0, 1, d.smoothing);
   const s = (r.sensitivity ?? {}) as Record<string, unknown>;
   for (const k of Object.keys(out.sensitivity) as (keyof TrackingSettings['sensitivity'])[]) out.sensitivity[k] = num(s[k], 0, 2, 1);
+  out.stability = num(r.stability, 0, 1, d.stability);
+  out.rig = sanitizeRig(r.rig);
   out.range = num(r.range, 0.2, 1, d.range);
   out.lostRecovery = num(r.lostRecovery, 0.1, 3, d.lostRecovery);
   out.mirror = bool(r.mirror, true);
@@ -119,6 +179,43 @@ export function sanitizeSettings(raw: unknown): TrackingSettings {
   for (const k of MOUTH_SHAPES) if (typeof mm[k] === 'string' && mm[k]) out.mouthMap[k] = mm[k] as string;
   out.deviceId = typeof r.deviceId === 'string' && r.deviceId ? r.deviceId : null;
   return out;
+}
+
+export function sanitizeRig(raw: unknown): RigSettings {
+  const d = defaultRigSettings();
+  const o = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
+  const num = (v: unknown, lo: number, hi: number, def: number) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : def);
+  const r = o(raw);
+  const hd = o(r.head);
+  const ey = o(r.eyes);
+  const pu = o(ey.pupil);
+  const br = o(r.brows);
+  const close = num(ey.blinkClose, 0.1, 0.7, d.eyes.blinkClose);
+  const open = Math.max(num(ey.blinkOpen, 0.2, 0.95, d.eyes.blinkOpen), close + 0.1);
+  const min = num(pu.min, 0.3, 1, d.eyes.pupil.min);
+  return {
+    head: {
+      yawMax: num(hd.yawMax, 2, 30, d.head.yawMax),
+      pitchMax: num(hd.pitchMax, 2, 20, d.head.pitchMax),
+      rollMax: num(hd.rollMax, 2, 30, d.head.rollMax),
+      deform: num(hd.deform, 0, 1, d.head.deform),
+      move: num(hd.move, 0, 1, d.head.move),
+    },
+    eyes: {
+      trackingBlink: typeof ey.trackingBlink === 'boolean' ? ey.trackingBlink : d.eyes.trackingBlink,
+      blinkClose: close,
+      blinkOpen: Math.min(open, 0.95),
+      pupilRange: num(ey.pupilRange, 0.2, 1, d.eyes.pupilRange),
+      pupil: {
+        sync: typeof pu.sync === 'boolean' ? pu.sync : d.eyes.pupil.sync,
+        size: num(pu.size, -1, 1, 0),
+        sizeR: num(pu.sizeR, -1, 1, 0),
+        min,
+        max: Math.max(num(pu.max, 1, 2, d.eyes.pupil.max), 1),
+      },
+    },
+    brows: { range: num(br.range, 0.2, 1, d.brows.range) },
+  };
 }
 
 export type { Expression };

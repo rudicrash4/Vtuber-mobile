@@ -9,6 +9,7 @@
 
 import { clampDelta, type Pose } from '../rig';
 import { BLUSH_WORDS, type LayerInfo, type LayerOverride, type RuntimePose } from '../tracking/mapper';
+import type { PartKey } from '../tracking/settings';
 import { defaultSettings as defaultTracking, type TrackingSettings } from '../tracking/settings';
 import { NEUTRAL, type Expression, type MouthShape, type Normalized } from '../tracking/types';
 import type { RigState } from '../rig';
@@ -95,11 +96,13 @@ export class FillWeights {
 /** Pengaruh tiap ekspresi pada kanal wajah/kepala (hanya dari sumber manual/preset). Tidak mengarang sprite. */
 export const EXPRESSION_PROFILE: Record<Expression, { v: AnimValues; mouth: MouthShape | null }> = {
   netral: { v: {}, mouth: null },
-  senang: { v: { brow: 0.25, smile: 0.6, roll: 0.03 }, mouth: 'senyum' },
-  sedih: { v: { brow: -0.5, headY: 0.06, pitch: 0.1 }, mouth: 'kecil' },
-  terkejut: { v: { brow: 0.9, mouthOpen: 0.5, pitch: -0.08 }, mouth: 'sedang' },
-  marah: { v: { brow: -0.85, pitch: 0.06 }, mouth: 'kecil' },
-  merona: { v: { smile: 0.25, gazeY: 0.12, headY: 0.03 }, mouth: 'kecil' },
+  // Fase 6.3: ekspresi mengatur beberapa parameter wajah sekaligus (alis, mata, pupil, mulut). Pupil tetap
+  // stabil (pada senang) atau berubah ukuran saja (terkejut/marah/sedih); posisi pupil tidak disentuh.
+  senang: { v: { brow: 0.25, smile: 0.6, roll: 0.03, eyeSquint: 0.25, eyeSmile: 0.5, browAngle: -0.1 }, mouth: 'senyum' },
+  sedih: { v: { brow: -0.25, browAngle: -0.7, eyeAngle: -0.4, eyeOpen: -0.12, gazeY: 0.15, headY: 0.06, pitch: 0.1, pupilSize: 0.2 }, mouth: 'kecil' },
+  terkejut: { v: { brow: 0.9, mouthOpen: 0.5, pitch: -0.08, eyeSquint: -0.7, pupilSize: 0.6 }, mouth: 'sedang' },
+  marah: { v: { brow: -0.5, browAngle: 0.85, pitch: 0.06, eyeSquint: 0.35, eyeAngle: 0.5, pupilSize: -0.3 }, mouth: 'kecil' },
+  merona: { v: { smile: 0.25, gazeY: 0.12, headY: 0.03, eyeSmile: 0.2 }, mouth: 'kecil' },
 };
 
 export type ExpressionSource = 'manual' | 'tracking' | 'preset' | 'none';
@@ -216,12 +219,15 @@ export class MouthSelector {
 
 // ---------- animasi -> Normalized ----------
 
-export function animationNormalized(a: AnimFrame, fillW: { face: number; body: number }, profile: AnimValues, profileScale: number): Normalized {
+/** Kanal khusus Rig (tidak dilacak kamera): profil ekspresi tetap berlaku walau ekspresi berasal dari tracking. */
+const RIG_ONLY: ReadonlySet<string> = new Set(['eyeSmile', 'eyeAngle', 'pupilSize', 'browAngle']);
+
+export function animationNormalized(a: AnimFrame, fillW: { face: number; body: number }, profile: AnimValues, profileScale: number, rigScale = profileScale): Normalized {
   const n: Normalized = { ...NEUTRAL };
   const total = (ch: keyof AnimValues): number => {
     const g = CHANNEL_GROUP[ch];
     const w = g === 'face' ? fillW.face : fillW.body;
-    return (a.add[ch] ?? 0) + (a.fill[ch] ?? 0) * w + (profile[ch] ?? 0) * profileScale;
+    return (a.add[ch] ?? 0) + (a.fill[ch] ?? 0) * w + (profile[ch] ?? 0) * (RIG_ONLY.has(ch) ? rigScale : profileScale);
   };
   n.roll = total('roll');
   n.yaw = total('yaw');
@@ -231,6 +237,11 @@ export function animationNormalized(a: AnimFrame, fillW: { face: number; body: n
   n.gazeX = total('gazeX');
   n.gazeY = total('gazeY');
   n.brow = total('brow');
+  n.eyeSquint = clamp(total('eyeSquint'), -1, 1);
+  n.eyeSmile = clamp(total('eyeSmile'), 0, 1);
+  n.eyeAngle = clamp(total('eyeAngle'), -1, 1);
+  n.pupilSize = clamp(total('pupilSize'), -1, 1);
+  n.browAngle = clamp(total('browAngle'), -1, 1);
   n.mouthOpen = clamp(total('mouthOpen'), 0, 1);
   n.smile = clamp(total('smile'), 0, 1);
   const eye = clamp(total('eyeOpen'), -1, 0);
@@ -292,4 +303,42 @@ export function mergeRuntime(a: RuntimePose, b: RuntimePose, rig: RigState): Run
     }
   }
   return { pose, offsets, layers, mouth: a.mouth };
+}
+
+// ---------- gabungan kanal wajah (tracking + animasi) ----------
+
+/**
+ * Menggabungkan kanal wajah tracking (sudah dihaluskan) dengan kontribusi animasi/ekspresi menjadi SATU
+ * `Normalized` untuk Face Rig. Sensitivitas dan saklar bagian hanya berlaku untuk tracking; animasi
+ * memakai intensitasnya sendiri. Dengan satu masukan gabungan, batas pupil dan sudut kepala dihitung
+ * pada nilai akhir (bukan dijumlah dari dua hasil terpisah yang bisa melampaui batas).
+ */
+export function combineFace(
+  tn: Normalized,
+  an: Normalized,
+  sens: TrackingSettings['sensitivity'],
+  on: Record<PartKey, boolean>,
+  open: { L: number; R: number },
+): Normalized {
+  const gHead = sens.global * sens.head;
+  const gEyes = sens.global * sens.eyes;
+  const gMouth = sens.global * sens.mouth;
+  const f: Normalized = { ...NEUTRAL };
+  f.yaw = clamp((on.head ? tn.yaw * gHead : 0) + an.yaw, -1, 1);
+  f.pitch = clamp((on.head ? tn.pitch * gHead : 0) + an.pitch, -1, 1);
+  f.roll = clamp((on.head ? tn.roll * gHead : 0) + an.roll, -1, 1);
+  f.gazeX = clamp((on.pupils ? tn.gazeX * gEyes : 0) + an.gazeX, -1, 1);
+  f.gazeY = clamp((on.pupils ? tn.gazeY * gEyes : 0) + an.gazeY, -1, 1);
+  f.brow = clamp((on.brows ? tn.brow * gEyes : 0) + an.brow, -1, 1);
+  f.eyeSquint = clamp((on.eyes ? tn.eyeSquint * gEyes : 0) + an.eyeSquint, -1, 1);
+  f.eyeSmile = an.eyeSmile;
+  f.eyeAngle = an.eyeAngle;
+  f.pupilSize = an.pupilSize;
+  f.browAngle = an.browAngle;
+  f.mouthOpen = clamp((on.mouth ? tn.mouthOpen * gMouth : 0) + an.mouthOpen, 0, 1);
+  f.smile = clamp(tn.smile + an.smile, 0, 1);
+  f.mouthWidth = tn.mouthWidth;
+  f.eyeOpenL = clamp(Math.min(open.L, an.eyeOpenL), 0, 1);
+  f.eyeOpenR = clamp(Math.min(open.R, an.eyeOpenR), 0, 1);
+  return f;
 }

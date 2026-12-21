@@ -1,6 +1,6 @@
 // Animation Engine: murni, tanpa DOM dan tanpa jam sendiri (waktu = delta time dari scheduler).
 // Mendukung play/stop/pause/resume, intensitas, durasi, loop, fade in/out, serta animasi ambient
-// (idle, napas, kedip otomatis). Keluarannya adalah kontribusi per kanal (add/fill), BUKAN pose bone;
+// (idle, napas, preset). Keluarannya adalah kontribusi per kanal (add/fill), BUKAN pose bone;
 // penggabungan dengan tracking dilakukan oleh blend.ts.
 
 import { BUILTIN_IDS, IDLE_CLIP, breathingClip, builtinClip, waveValue } from './clips';
@@ -59,29 +59,16 @@ export class AnimationEngine {
   private idleW = 0;
   private breathPhase = 0;
   private breathW = 0;
-  private blinkAt: number;
-  private blinkT: number | null = null;
-  private blinkDouble = false;
-  private clock = 0;
   private last: AnimFrame = { add: {}, fill: {}, expression: null, mouth: null };
   /** jumlah update yang benar-benar dijalankan (metrik) */
   updates = 0;
 
-  constructor(private readonly random: () => number = Math.random) {
-    this.blinkAt = this.nextBlinkDelay();
-  }
 
   setSettings(s: AnimSettings): void {
     this.settings = s;
-    if (this.blinkAt > this.clock + s.blink.intervalMax) this.blinkAt = this.clock + this.nextBlinkDelay();
   }
   setCustom(clips: readonly Clip[]): void {
     this.custom = [...clips];
-  }
-
-  private nextBlinkDelay(): number {
-    const b = this.settings.blink;
-    return b.intervalMin + this.random() * Math.max(b.intervalMax - b.intervalMin, 0);
   }
 
   clipById(id: string): Clip | undefined {
@@ -144,14 +131,13 @@ export class AnimationEngine {
   isActive(): boolean {
     if (this.paused) return false;
     const S = this.settings;
-    return this.inst.size > 0 || S.idle.enabled || this.idleW > 0.001 || S.breathing.enabled || this.breathW > 0.001 || S.blink.enabled || this.blinkT !== null;
+    return this.inst.size > 0 || S.idle.enabled || this.idleW > 0.001 || S.breathing.enabled || this.breathW > 0.001;
   }
 
   update(dtRaw: number): AnimFrame {
     if (this.paused) return this.last;
     const dt = clamp(Number.isFinite(dtRaw) ? dtRaw : 0, 0, MAX_DT);
     this.updates++;
-    this.clock += dt;
     const S = this.settings;
     const master = S.master;
     const add: AnimValues = {};
@@ -176,24 +162,6 @@ export class AnimationEngine {
       const clip = breathingClip(period);
       const k = this.breathW * S.breathing.intensity * master;
       for (const w of clip.waves) addTo(w.mode === 'fill' ? fill : add, w.channel, w.amp * waveValue(w, this.breathPhase * period, period) * k);
-    }
-
-    // ---- kedip otomatis (mengisi kanal mata hanya saat wajah tidak dilacak; diputuskan di blend) ----
-    if (this.blinkT === null && S.blink.enabled && this.clock >= this.blinkAt) {
-      this.blinkT = 0;
-      this.blinkDouble = this.random() < 0.12;
-    }
-    if (this.blinkT !== null) {
-      this.blinkT += dt;
-      const d = S.blink.duration;
-      const half = d / 2;
-      const closed = this.blinkT < half ? smoothstep(this.blinkT / half) : smoothstep(1 - (this.blinkT - half) / half);
-      addTo(fill, 'eyeOpen', -closed);
-      if (this.blinkT >= d) {
-        this.blinkT = null;
-        this.blinkAt = this.clock + (this.blinkDouble ? 0.22 : this.nextBlinkDelay());
-        this.blinkDouble = false;
-      }
     }
 
     // ---- preset sekali-putar / loop ----

@@ -39,7 +39,7 @@ function setup(over: (s: AnimSettings) => void = () => {}, withTracking = false)
   const snapshot = JSON.stringify({ original, rig });
   let shown: Layer[] = original;
   const pipeline = withTracking ? new TrackingPipeline({ ...trk(), smoothing: 0.3 }) : null;
-  const eng = new AnimationEngine(() => 0.5);
+  const eng = new AnimationEngine();
   const rt = new AvatarRuntime({ layers: original, infos, rig, pipeline, anim: eng, settings: s, trackSettings: trk(), onFrame: (l) => (shown = l) });
   return {
     s, env, rt, eng, pipeline, original, snapshot, get shown() { return shown; },

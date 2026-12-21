@@ -52,6 +52,8 @@ export interface FaceFeatures {
   mouthWidth: number;
   browUp: number;
   browDown: number;
+  /** menyipit mata 0..1 (rata-rata blendshape eyeSquint kiri/kanan) */
+  squint: number;
 }
 
 export interface BodyFeatures {
@@ -92,6 +94,16 @@ export interface Normalized {
   smile: number;
   mouthWidth: number;
   brow: number;
+  /** Eye Rig (Fase 6.3). -1 = melebar, 0 = netral, 1 = menyipit */
+  eyeSquint: number;
+  /** bentuk mata tersenyum 0..1 */
+  eyeSmile: number;
+  /** kemiringan bentuk mata -1..1 (positif = ujung dalam turun / tajam, negatif = sedih) */
+  eyeAngle: number;
+  /** ukuran pupil -1..1 (0 = ukuran asli, -1 = minimum, 1 = maksimum) */
+  pupilSize: number;
+  /** kemiringan alis -1..1 (positif = ujung dalam turun / marah, negatif = ujung dalam naik / sedih) */
+  browAngle: number;
   bodyX: number;
   bodyY: number;
   shoulderRoll: number;
@@ -114,6 +126,11 @@ export const NEUTRAL: Normalized = Object.freeze({
   smile: 0,
   mouthWidth: 0.5,
   brow: 0,
+  eyeSquint: 0,
+  eyeSmile: 0,
+  eyeAngle: 0,
+  pupilSize: 0,
+  browAngle: 0,
   bodyX: 0,
   bodyY: 0,
   shoulderRoll: 0,

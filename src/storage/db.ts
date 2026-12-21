@@ -2,9 +2,10 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { Assembly, Part } from '../core/model';
 import { assertValidRig, pruneBindings, type Rig } from '../core/rig';
 import type { ImportBatchItem } from '../core/psd/pipeline';
-import { cloneAssembly, cloneRig, cleanModelName, copyName, nextModelName, activeAfterDelete, canDeleteModel, canCreateModel, type Model } from '../core/models';
+import { cloneAssembly, cloneRig, cleanModelName, copyName, nextModelName, activeAfterDelete, canDeleteModel, canCreateModel, MAX_MODELS_PER_PROJECT, type Model } from '../core/models';
 import { MAX_NAME_LENGTH, MAX_PARTS_PER_ASSET, pruneAssembly, type Project, type SpriteAsset } from '../core/project';
 import type { MetaStore } from '../platform/ports';
+import type { ModelSource, ParsedModel } from '../core/vtmodel/format';
 
 // Tipe dan aturan proyek ada di core/project.ts; diekspor ulang agar impor lama tetap berlaku.
 export * from '../core/project';
@@ -581,6 +582,108 @@ export class Store implements MetaStore {
     if (next) await this.setMeta(activeKey(m.projectId), next);
     await this.touchProject(m.projectId);
     return (await this.db.get('models', next!))!;
+  }
+
+  // ---- Paket model (.vtmodel, Fase 6.3) ----
+
+  /**
+   * Mengumpulkan semua data satu model untuk diekspor: rakitan, rig, serta sprite sheet dan bagian yang
+   * dipakai (seluruh bagian dari sprite sheet itu, agar pustaka tetap bisa dipakai setelah impor).
+   * Hanya membaca; tidak mengubah apa pun.
+   */
+  async collectModel(modelId: string): Promise<ModelSource> {
+    const model = await this.db.get('models', modelId);
+    if (!model) throw new Error('Model tidak ditemukan.');
+    const asm = await this.db.get('model_assemblies', modelId);
+    const rig = await this.db.get('model_rigs', modelId);
+    const allParts = await this.listParts(model.projectId);
+    const used = new Set((asm?.layers ?? []).map((l) => l.partId));
+    const assetIds = new Set(allParts.filter((p) => used.has(p.id)).map((p) => p.assetId));
+    const assets: ModelSource['assets'] = [];
+    for (const id of assetIds) {
+      const a = await this.db.get('assets', id);
+      if (a) assets.push({ asset: a, data: new Uint8Array(a.data) });
+    }
+    const have = new Set(assets.map((a) => a.asset.id));
+    return {
+      name: model.name,
+      assets,
+      parts: allParts.filter((p) => have.has(p.assetId)),
+      assembly: { layers: (asm?.layers ?? []).map((l) => ({ ...l })), groups: (asm?.groups ?? []).map((g) => ({ ...g })) },
+      rig: rig ? { template: rig.template, bones: rig.bones.map((b) => ({ ...b })), bindings: rig.bindings.map((b) => ({ ...b })) } : null,
+    };
+  }
+
+  /**
+   * Memasukkan model hasil impor sebagai model BARU di proyek (model dan data lama tidak pernah diubah atau
+   * dihapus). Seluruh penulisan terjadi dalam satu transaksi: gagal di mana pun = tidak ada yang tersimpan.
+   * Id sprite sheet dan bagian dibuat baru (tidak bentrok dengan pustaka yang ada); id layer dan bone
+   * dipertahankan karena hanya perlu unik di dalam satu model.
+   */
+  async importModel(projectId: string, parsed: ParsedModel): Promise<Model> {
+    const project = await this.db.get('projects', projectId);
+    if (!project) throw new Error('Proyek tidak ditemukan.');
+    const existing = await this.ensureModels(projectId);
+    if (!canCreateModel(existing)) throw new Error(`Jumlah model sudah mencapai batas ${MAX_MODELS_PER_PROJECT}. Hapus satu model lalu coba lagi.`);
+    assertValidRig(parsed.rig.bones, parsed.rig.bindings);
+    const now = Date.now();
+    const assetMap = new Map<string, string>();
+    const assets: SpriteAsset[] = parsed.assets.map((a) => {
+      const id = crypto.randomUUID();
+      assetMap.set(a.id, id);
+      const data = a.data.buffer.slice(a.data.byteOffset, a.data.byteOffset + a.data.byteLength) as ArrayBuffer;
+      return {
+        id,
+        projectId,
+        name: cleanName(a.name, 'Nama aset'),
+        mime: a.mime,
+        size: a.data.length,
+        width: a.width,
+        height: a.height,
+        createdAt: now,
+        data,
+        ...(a.origin ? { origin: a.origin } : {}),
+      };
+    });
+    const partMap = new Map<string, string>();
+    const parts: Part[] = parsed.parts.map((p, i) => {
+      const id = crypto.randomUUID();
+      partMap.set(p.id, id);
+      return { ...p, id, projectId, assetId: assetMap.get(p.assetId) as string, order: i, createdAt: now };
+    });
+    const layers = parsed.layers.map((l) => ({ ...l, partId: partMap.get(l.partId) as string }));
+    const names = existing.map((m) => m.name);
+    const base = cleanModelName(parsed.name);
+    const model: Model = { id: crypto.randomUUID(), projectId, name: names.includes(base) ? copyName(base, names) : base, createdAt: now, updatedAt: now };
+    const tx = this.db.transaction(['assets', 'parts', 'models', 'model_assemblies', 'model_rigs', 'projects'], 'readwrite');
+    const done = tx.done.catch(() => undefined);
+    try {
+      for (const a of assets) await tx.objectStore('assets').put(a);
+      for (const p of parts) await tx.objectStore('parts').put(p);
+      await tx.objectStore('models').put(model);
+      await tx.objectStore('model_assemblies').put({ projectId, modelId: model.id, layers, groups: parsed.groups.map((g) => ({ ...g })), updatedAt: now });
+      await tx.objectStore('model_rigs').put({
+        projectId,
+        modelId: model.id,
+        template: parsed.rig.template,
+        bones: parsed.rig.bones.map((b) => ({ ...b })),
+        bindings: parsed.rig.bindings.map((b) => ({ ...b })),
+        updatedAt: now,
+      });
+      project.updatedAt = now;
+      await tx.objectStore('projects').put(project);
+      await tx.done;
+    } catch (err) {
+      try {
+        tx.abort();
+      } catch {
+        /* transaksi sudah selesai/dibatalkan */
+      }
+      await done;
+      throw err;
+    }
+    await this.setMeta(activeKey(projectId), model.id);
+    return model;
   }
 
   // ---- Rakitan karakter (per model) ----
