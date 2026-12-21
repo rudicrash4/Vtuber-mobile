@@ -51,11 +51,6 @@ export function countNodes(doc: Pick<PsdDoc, 'roots'>): { layers: number; groups
   return { layers, groups };
 }
 
-export function findNode(roots: readonly PsdNode[], id: string): PsdNode | undefined {
-  for (const e of flatten(roots)) if (e.node.id === id) return e.node;
-  return undefined;
-}
-
 /** Layer anak (rekursif) yang dapat dipilih di bawah sebuah node (atau node itu sendiri bila layer). */
 export function selectableLeaves(node: PsdNode): PsdNode[] {
   if (node.kind === 'layer') return isSelectable(node) ? [node] : [];

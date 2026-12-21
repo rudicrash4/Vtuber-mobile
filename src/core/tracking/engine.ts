@@ -62,6 +62,8 @@ export interface EngineEnv {
 }
 
 const MAX_CONSECUTIVE_FAILURES = 5;
+/** pose boleh memakan paling banyak ~1/POSE_BUDGET_FRACTION waktu: jeda antar-pose = biaya tambahan × 4 */
+const POSE_BUDGET = 4;
 
 export class TrackingEngine {
   state: EngineState = 'berhenti';
@@ -97,6 +99,10 @@ export class TrackingEngine {
   private inferAcc = 0;
   private failures = 0;
   private disposed = false;
+  /** rata-rata biaya deteksi (ms): siklus wajah saja vs siklus dengan pose; dipakai membatasi frekuensi pose */
+  private faceMs = 0;
+  private poseMs = 0;
+  private lastPose = 0;
   private startToken = 0;
   private listeners = new Set<(s: PipelineState | null) => void>();
   private stateListeners = new Set<() => void>();
@@ -225,6 +231,7 @@ export class TrackingEngine {
         this.stats.delegate = lease.detector.delegate ?? null;
         this.pipeline.setActive(true);
         this.cycle = 0;
+        this.faceMs = this.poseMs = this.lastPose = 0;
         this.lastProcess = -Infinity;
         this.fpsWindowStart = this.env.now();
         this.fpsCount = 0;
@@ -429,12 +436,19 @@ export class TrackingEngine {
     }
     if (now - this.lastProcess < minInterval * 0.9) return; // batasi pemrosesan sesuai profil
     this.lastProcess = now;
-    const wantPose = S.body && det.hasPose && this.cycle % profile.poseEvery === 0;
+    // Pose hanya dijalankan tiap N siklus DAN bila biaya tambahannya (diukur) tidak melebihi ~25% waktu:
+    // di HP lambat, pose berat tidak boleh menurunkan FPS wajah ke 5-12.
+    const poseGap = Math.max(0, this.poseMs - this.faceMs) * POSE_BUDGET;
+    const wantPose = S.body && det.hasPose && this.cycle % profile.poseEvery === 0 && now - this.lastPose >= poseGap;
     this.cycle++;
     try {
       const t0 = this.env.now();
       const frame = det.detect(this.video, now, { face: S.face, pose: wantPose });
       const dt = this.env.now() - t0;
+      if (wantPose) {
+        this.lastPose = now;
+        this.poseMs = this.poseMs === 0 ? dt : this.poseMs * 0.8 + dt * 0.2;
+      } else this.faceMs = this.faceMs === 0 ? dt : this.faceMs * 0.8 + dt * 0.2;
       this.failures = 0;
       this.inferAcc += dt;
       this.fpsCount++;

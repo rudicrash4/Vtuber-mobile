@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.6.4] — Stabilisasi tracking, Eye/Head Rig, kedip, dan model .vtmodel
+
+Rincian penyebab dan parameter: `docs/FASE-6.3-RIG.md`; format paket: `docs/VTMODEL.md`.
+
+### Tracking
+- Penstabil per kanal (zona mati lunak, pita tahan, batas laju) + slider **Stabilitas**; One Euro disetel agar efektif pada 5–12 FPS; posisi kepala dari pusat wajah (bukan hidung); rampa saat wajah pulih; smoothing default 0,55 → 0,65.
+- Pose MediaPipe adaptif: frekuensinya dibatasi agar biayanya ≲25% waktu (FPS wajah tidak jatuh di HP lambat).
+
+### Rig
+- Face Rig hirarkis (`faceRig.ts`): Eye X/Y, Open, Squint, Smile, Angle, Pupil Size, Brow + Angle; pupil di koordinat lokal mata dan dibatasi geometri mata; paralaks 2.5D kepala (Head X/Y/Z dengan batas dan deformasi ringan).
+- `BlinkController`: kedip otomatis dan kedip tracking terpisah (histeresis, tanpa kedip palsu saat wajah hilang, tidak macet tertutup); kecepatan dan pratinjau kedip.
+- Ekspresi multi-parameter dengan transisi halus.
+
+### Model
+- **Ekspor/Impor `.vtmodel`** di halaman Rakit: ZIP tervalidasi (batas ukuran, anti path traversal, CRC, versi + migrasi), impor atomik sebagai model baru; gagal tidak mengubah data.
+
+### Pembersihan
+- Dihapus: kedip otomatis lama di `AnimationEngine` (digantikan `BlinkController`; parameter `random`/`clock`), `findNode` (psd/tree), `childrenOf` (rig) — tanpa rujukan.
+
+### Uji
+- Unit baru: stabilitas, kedip, face rig, vtmodel (zip/format), penyimpanan (`db.vtmodel.test.ts`, CI); browser: `e2e/vtmodel.mjs` di CI.
+
+### Batasan
+- Belum diuji di Galaxy A07 / Android 16 fisik; FPS perangkat belum diukur; CI hijau bukan bukti berjalan di Android.
+- Bukan deformasi mesh; hasil bergantung pemisahan layer PSD.
+
 ## [0.6.3] — Diagnostik startup dan startup yang tahan gagal
 
 Laporan: situs GitHub Pages versi 0.6.2 berhenti pada tulisan "Memuat aplikasi" (juga di Incognito/browser lain).
