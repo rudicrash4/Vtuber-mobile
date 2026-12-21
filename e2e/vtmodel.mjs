@@ -72,7 +72,12 @@ const openPanel = async () => {
   await sum.waitFor({ timeout: 15000 });
   if (!(await page.locator('details.model-details').evaluate((d) => d.open))) await sum.click();
 };
-await openPanel();
+try { await openPanel(); } catch (e) {
+  console.log('DIAGNOSTIK hash:', await page.evaluate(() => location.hash), '| galat:', errors.slice(0, 3).join(' | '));
+  console.log('DIAGNOSTIK teks halaman:', (await page.evaluate(() => document.body.innerText)).slice(0, 700).replace(/\n+/g, ' / '));
+  console.log('DIAGNOSTIK data:', JSON.stringify(await page.evaluate(SNAP)).slice(0, 300));
+  throw e;
+}
 const exportBtn = page.getByRole('button', { name: 'Ekspor .vtmodel' });
 await exportBtn.waitFor({ timeout: 15000 });
 check('tombol Ekspor dan Impor .vtmodel tampil', await exportBtn.isVisible() && await page.getByRole('button', { name: 'Impor .vtmodel' }).isVisible());
