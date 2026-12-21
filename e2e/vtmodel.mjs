@@ -66,6 +66,9 @@ await page.waitForSelector('html[data-boot="ready"]', { timeout: 20000 });
 // Panel Model berada di <details> yang tertutup secara default.
 const openPanel = async () => {
   const sum = page.locator('details.model-details > summary');
+  // Di layar sempit panel Bagian (tempat panel Model) berada di tab yang tertutup.
+  await page.getByRole('tab', { name: /Bagian/ }).first().waitFor({ timeout: 15000 });
+  if (!(await sum.isVisible())) await page.getByRole('tab', { name: /Bagian/ }).first().click();
   await sum.waitFor({ timeout: 15000 });
   if (!(await page.locator('details.model-details').evaluate((d) => d.open))) await sum.click();
 };
