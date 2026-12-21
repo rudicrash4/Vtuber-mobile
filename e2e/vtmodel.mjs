@@ -63,6 +63,13 @@ await page.evaluate(SEED, { png: [...pngBytes(120, 90)] });
 await page.goto(base + '#/rakit');
 await page.reload();
 await page.waitForSelector('html[data-boot="ready"]', { timeout: 20000 });
+// Panel Model berada di <details> yang tertutup secara default.
+const openPanel = async () => {
+  const sum = page.locator('details.model-details > summary');
+  await sum.waitFor({ timeout: 15000 });
+  if (!(await page.locator('details.model-details').evaluate((d) => d.open))) await sum.click();
+};
+await openPanel();
 const exportBtn = page.getByRole('button', { name: 'Ekspor .vtmodel' });
 await exportBtn.waitFor({ timeout: 15000 });
 check('tombol Ekspor dan Impor .vtmodel tampil', await exportBtn.isVisible() && await page.getByRole('button', { name: 'Impor .vtmodel' }).isVisible());
@@ -82,8 +89,10 @@ check('ekspor tidak mengubah data', JSON.stringify(before) === JSON.stringify(af
 // Impor berkas valid -> model baru, data lama utuh.
 const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 10000 }), page.getByRole('button', { name: 'Impor .vtmodel' }).click()]);
 await chooser.setFiles(file);
-await page.waitForFunction(() => document.body.innerText.includes('diimpor'), null, { timeout: 20000 }).catch(() => {});
-const afterImport = await page.evaluate(SNAP);
+let afterImport = await page.evaluate(SNAP);
+for (let i = 0; i < 40 && afterImport.models.length === before.models.length; i++) { await page.waitForTimeout(500); afterImport = await page.evaluate(SNAP); }
+await page.waitForSelector('html[data-boot="ready"]');
+await openPanel();
 check('impor menambah satu model', afterImport.models.length === before.models.length + 1, String(afterImport.models.length));
 const old = afterImport.models.find((m) => m.id === 'm-e2e');
 const neu = afterImport.models.find((m) => m.id !== 'm-e2e');
@@ -103,11 +112,12 @@ const corrupt = Buffer.from(bytes); corrupt[Math.floor(corrupt.length / 2)] ^= 0
 fs.writeFileSync('/tmp/e2e-corrupt.vtmodel', corrupt);
 fs.writeFileSync('/tmp/e2e-garbage.vtmodel', Buffer.from('ini bukan zip sama sekali'));
 for (const [label, f] of [['berkas rusak (byte diubah)', '/tmp/e2e-corrupt.vtmodel'], ['berkas bukan ZIP', '/tmp/e2e-garbage.vtmodel']]) {
+  await openPanel();
   const snapA = JSON.stringify(await page.evaluate(SNAP));
   const [ch] = await Promise.all([page.waitForEvent('filechooser', { timeout: 10000 }), page.getByRole('button', { name: 'Impor .vtmodel' }).click()]);
   await ch.setFiles(f);
-  await page.waitForFunction(() => document.body.innerText.includes('Impor gagal'), null, { timeout: 15000 }).catch(() => {});
-  const msg = await page.evaluate(() => document.body.innerText.match(/Impor gagal[^\n]*/)?.[0] ?? '');
+  await page.waitForFunction(() => document.body.textContent.includes('Impor gagal'), null, { timeout: 15000 }).catch(() => {});
+  const msg = await page.evaluate(() => document.body.textContent.match(/Impor gagal[^\n]*?Proyek Anda tidak diubah\./)?.[0] ?? '');
   check(`${label}: ditolak dengan pesan jelas`, /Impor gagal/.test(msg) && /tidak diubah/.test(msg), msg);
   check(`${label}: data proyek tidak berubah`, snapA === JSON.stringify(await page.evaluate(SNAP)));
 }
