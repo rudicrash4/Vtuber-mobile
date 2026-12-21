@@ -49,6 +49,8 @@ const SNAP = async () => {
   return { ...out, assets: out.assets.map((a) => ({ id: a.id, projectId: a.projectId, size: a.data.byteLength })) };
 };
 
+// JSON kanonik (kunci diurutkan) agar perbandingan tidak bergantung urutan properti.
+const canon = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, acceptDownloads: true });
 const page = await ctx.newPage();
@@ -113,7 +115,7 @@ const asm = neu && afterImport.asms.find((a) => a.modelId === neu.id);
 const rig = neu && afterImport.rigs.find((r) => r.modelId === neu.id);
 const srcAsm = before.asms[0];
 check('urutan layer + properti pulih', !!asm && JSON.stringify(asm.layers.map((l) => [l.id, l.x, l.y, l.rotation, l.opacity, l.visible])) === JSON.stringify(srcAsm.layers.map((l) => [l.id, l.x, l.y, l.rotation, l.opacity, l.visible])));
-check('bone, hirarki, dan binding pulih', !!rig && JSON.stringify(rig.bones) === JSON.stringify(before.rigs[0].bones) && JSON.stringify(rig.bindings) === JSON.stringify(before.rigs[0].bindings));
+check('bone, hirarki, dan binding pulih', !!rig && canon(rig.bones) === canon(before.rigs[0].bones) && canon(rig.bindings) === canon(before.rigs[0].bindings), rig ? `${canon(rig.bones).slice(0, 200)} <> ${canon(before.rigs[0].bones).slice(0, 200)}` : 'tanpa rig');
 check('tekstur pulih (ukuran byte sama) dan bagian baru dibuat', afterImport.assets.length === before.assets.length + 1 && afterImport.assets.some((a) => a.id !== 'a-e2e' && a.size === before.assets[0].size) && afterImport.parts.length === before.parts.length + 3);
 check('semua layer baru mengacu ke bagian yang ada', !!asm && asm.layers.every((l) => afterImport.parts.some((p) => p.id === l.partId)));
 
@@ -131,7 +133,7 @@ for (const [label, f] of [['berkas rusak (byte diubah)', '/tmp/e2e-corrupt.vtmod
   check(`${label}: ditolak dengan pesan jelas`, /Impor gagal/.test(msg) && /tidak diubah/.test(msg), msg);
   check(`${label}: data proyek tidak berubah`, snapA === JSON.stringify(await page.evaluate(SNAP)));
 }
-check('aplikasi masih hidup setelah semua impor', await page.locator('nav.bottom-nav').isVisible());
+check('aplikasi masih hidup setelah semua impor', await page.locator('nav.ws-toolbar').isVisible());
 check('tidak ada error JavaScript/console', errors.length === 0, errors.slice(0, 3).join(' | '));
 await browser.close();
 console.log(failed ? `\n${failed} pemeriksaan GAGAL` : '\nSemua pemeriksaan lulus');
