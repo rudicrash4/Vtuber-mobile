@@ -67,8 +67,9 @@ await page.waitForSelector('html[data-boot="ready"]', { timeout: 20000 });
 const openPanel = async () => {
   const sum = page.locator('details.model-details > summary');
   // Di layar sempit panel Bagian (tempat panel Model) berada di tab yang tertutup.
-  await page.getByRole('tab', { name: /Bagian/ }).first().waitFor({ timeout: 15000 });
-  if (!(await sum.isVisible())) await page.getByRole('tab', { name: /Bagian/ }).first().click();
+  const tab = page.locator('button.tab:has-text("Bagian"), [role="tab"]:has-text("Bagian")').first();
+  await tab.waitFor({ state: 'attached', timeout: 15000 });
+  if (!(await sum.isVisible())) await tab.click({ timeout: 10000 });
   await sum.waitFor({ timeout: 15000 });
   if (!(await page.locator('details.model-details').evaluate((d) => d.open))) await sum.click();
 };
@@ -76,6 +77,7 @@ try { await openPanel(); } catch (e) {
   console.log('DIAGNOSTIK hash:', await page.evaluate(() => location.hash), '| galat:', errors.slice(0, 3).join(' | '));
   console.log('DIAGNOSTIK teks halaman:', (await page.evaluate(() => document.body.innerText)).slice(0, 700).replace(/\n+/g, ' / '));
   console.log('DIAGNOSTIK data:', JSON.stringify(await page.evaluate(SNAP)).slice(0, 300));
+  console.log('DIAGNOSTIK tab:', (await page.evaluate(() => [...document.querySelectorAll('.tab,[role=tab]')].map((e) => e.outerHTML.slice(0, 160)).join(' ## '))).slice(0, 700));
   throw e;
 }
 const exportBtn = page.getByRole('button', { name: 'Ekspor .vtmodel' });
