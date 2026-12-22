@@ -11,9 +11,15 @@ const check = (name, ok, detail = '') => { if (!ok) failed++; console.log(`${ok 
 
 async function openMouthPanel(page) {
   await page.waitForSelector('html[data-boot="ready"]', { timeout: 20000 });
-  const btn = page.locator('nav.ws-toolbar [data-panel="mulut"]');
-  await btn.waitFor({ timeout: 15000 });
-  if (!(await page.locator('.mic-panel').isVisible())) await btn.click();
+  // Layar sempit (mode ringkas): tombol toolbar hanya "Pengaturan"; panel dipilih lewat tab di lembar bawah.
+  const tab = page.locator('[role="tab"][aria-label="Mulut"]');
+  if (!(await tab.isVisible())) {
+    const set = page.locator('nav.ws-toolbar [data-panel="__pengaturan"]');
+    await set.waitFor({ timeout: 15000 });
+    await set.click({ timeout: 10000 });
+  }
+  await tab.waitFor({ timeout: 15000 });
+  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click({ timeout: 10000 });
   await page.locator('.mic-panel').waitFor({ timeout: 10000 });
 }
 async function session(browser, { grant, init }) {
