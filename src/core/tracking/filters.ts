@@ -57,12 +57,18 @@ export class OneEuro {
   }
 }
 
-/** Parameter dari slider smoothing 0..1 (0 = langsung, 1 = sangat halus). */
+/**
+ * Parameter dari slider smoothing 0..1 (0 = langsung, 1 = sangat halus).
+ * Catatan Fase 6.3: pada perangkat lambat inferensi hanya 5-12 Hz. Dengan cutoff dasar lama (~2 Hz) dan
+ * interval 0,1 dtk, koefisien filter ~0,56 sehingga derau nyaris tidak dihaluskan. Cutoff dasar kini lebih
+ * rendah dan `beta` lebih kecil (sinyal sudah ternormalisasi -1..1) agar derau kecil tertahan sementara
+ * gerakan nyata tetap mengikuti.
+ */
 export function paramsForSmoothing(s: number, speed = 1): OneEuroParams {
   const k = Math.min(1, Math.max(0, s));
   return {
-    minCutoff: 12 * Math.pow(0.04, k) * speed,
-    beta: (0.6 * (1 - k) + 0.02) * 1,
+    minCutoff: 6 * Math.pow(0.04, k) * speed,
+    beta: 0.25 * (1 - k) + 0.01,
     dCutoff: 1,
   };
 }

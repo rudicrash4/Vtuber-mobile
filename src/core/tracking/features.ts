@@ -51,9 +51,10 @@ export function faceFeatures(
   if (![nose, eR, eL, fR, fL, chin, forehead].every((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y))) return null;
   const s = opts.mirror ? -1 : 1;
 
-  // posisi: 0..1 gambar -> -1..1; di tampilan cermin sumbu X dibalik
-  const headX = s * (nose.x - 0.5) * 2;
-  const headY = (nose.y - 0.5) * 2;
+  // posisi: pusat kontur wajah (bukan ujung hidung, yang ikut bergeser saat menoleh/mengangguk sehingga
+  // posisi tercampur dengan rotasi). 0..1 gambar -> -1..1; di tampilan cermin sumbu X dibalik.
+  const headX = s * ((fR.x + fL.x) / 2 - 0.5) * 2;
+  const headY = ((forehead.y + chin.y) / 2 - 0.5) * 2;
 
   // roll: sudut garis antar sudut luar mata (koordinat piksel; aspek memperbaiki distorsi)
   const rollImg = Math.atan2(eL.y - eR.y, (eL.x - eR.x) * aspect);
@@ -97,6 +98,7 @@ export function faceFeatures(
   // alis
   const browUp = avg(avg(bs(blendshapes, 'browOuterUpLeft'), bs(blendshapes, 'browOuterUpRight')), bs(blendshapes, 'browInnerUp'));
   const browDown = avg(bs(blendshapes, 'browDownLeft'), bs(blendshapes, 'browDownRight'));
+  const squint = avg(bs(blendshapes, 'eyeSquintLeft'), bs(blendshapes, 'eyeSquintRight'));
 
   return {
     headX,
@@ -113,6 +115,7 @@ export function faceFeatures(
     mouthWidth,
     browUp: clamp(browUp, 0, 1),
     browDown: clamp(browDown, 0, 1),
+    squint: clamp(squint, 0, 1),
   };
 }
 

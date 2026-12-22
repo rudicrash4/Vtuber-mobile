@@ -3,9 +3,8 @@ import { AnimationEngine, MAX_DT } from './engine';
 import { defaultSettings } from './settings';
 import { newCustomClip } from './clips';
 
-const rng = (seq: number[]) => { let i = 0; return () => seq[i++ % seq.length]; };
 function quiet(): AnimationEngine {
-  const e = new AnimationEngine(rng([0.5]));
+  const e = new AnimationEngine();
   const s = defaultSettings();
   s.idle.enabled = false; s.breathing.enabled = false; s.blink.enabled = false;
   e.setSettings(s);
@@ -124,7 +123,7 @@ describe('AnimationEngine: waktu, fade, loop, intensitas', () => {
 
 describe('AnimationEngine: ambient dan preset bawaan', () => {
   it('idle mengisi kanal (fill) kecil dan bervariasi; intensitas 0 = tidak ada', () => {
-    const e = new AnimationEngine(rng([0.5]));
+    const e = new AnimationEngine();
     const s = defaultSettings(); s.breathing.enabled = false; s.blink.enabled = false;
     e.setSettings(s);
     let mx = 0, mn = 0;
@@ -136,11 +135,11 @@ describe('AnimationEngine: ambient dan preset bawaan', () => {
     expect((run(e, 2).fill.roll ?? 0)).toBeCloseTo(0, 6);
   });
   it('profil ringan membatasi idle (idleCap)', () => {
-    const peak = (cap: number) => { const e = new AnimationEngine(rng([0.5])); const s = defaultSettings(); s.idle.intensity = 1; s.breathing.enabled = false; s.blink.enabled = false; e.setSettings(s); e.idleCap = cap; let m = 0; for (let t = 0; t < 30; t += 1 / 30) m = Math.max(m, Math.abs(e.update(1 / 30).fill.roll ?? 0)); return m; };
+    const peak = (cap: number) => { const e = new AnimationEngine(); const s = defaultSettings(); s.idle.intensity = 1; s.breathing.enabled = false; s.blink.enabled = false; e.setSettings(s); e.idleCap = cap; let m = 0; for (let t = 0; t < 30; t += 1 / 30) m = Math.max(m, Math.abs(e.update(1 / 30).fill.roll ?? 0)); return m; };
     expect(peak(0.5)).toBeLessThan(peak(1) * 0.6);
   });
   it('napas: bodyY (add) berosilasi dengan periode pengaturan', () => {
-    const e = new AnimationEngine(rng([0.5]));
+    const e = new AnimationEngine();
     const s = defaultSettings(); s.idle.enabled = false; s.blink.enabled = false; s.breathing.period = 4; s.breathing.intensity = 1;
     e.setSettings(s);
     run(e, 1.2);
@@ -151,7 +150,7 @@ describe('AnimationEngine: ambient dan preset bawaan', () => {
     expect(crossings).toBeGreaterThanOrEqual(3); expect(crossings).toBeLessThanOrEqual(5); // 2 periode = ~4 persilangan nol
   });
   it('napas: mengubah periode tidak membuat lompatan nilai', () => {
-    const e = new AnimationEngine(rng([0.5]));
+    const e = new AnimationEngine();
     const s = defaultSettings(); s.idle.enabled = false; s.blink.enabled = false; s.breathing.intensity = 1;
     e.setSettings(s); run(e, 3);
     const before = e.update(1 / 60).add.bodyY ?? 0;
@@ -159,27 +158,9 @@ describe('AnimationEngine: ambient dan preset bawaan', () => {
     const after = e.update(1 / 60).add.bodyY ?? 0;
     expect(Math.abs(after - before)).toBeLessThan(0.02);
   });
-  it('kedip: interval dalam rentang, mata menutup (nilai negatif) lalu terbuka, durasi sesuai', () => {
-    const e = new AnimationEngine(rng([0.0, 0.99, 0.5, 0.5, 0.5, 0.5]));
-    const s = defaultSettings(); s.idle.enabled = false; s.breathing.enabled = false; s.blink.intervalMin = 2; s.blink.intervalMax = 4; s.blink.duration = 0.2;
-    e.setSettings(s);
-    const events: Array<{ start: number; end: number; min: number }> = [];
-    let cur: { start: number; end: number; min: number } | null = null;
-    for (let t = 0; t < 30; t += 1 / 60) {
-      const v = e.update(1 / 60).fill.eyeOpen ?? 0;
-      if (v < -0.001 && !cur) cur = { start: t, end: t, min: v };
-      if (cur && v < -0.001) { cur.end = t; cur.min = Math.min(cur.min, v); }
-      if (cur && v >= -0.001) { events.push(cur); cur = null; }
-    }
-    expect(events.length).toBeGreaterThanOrEqual(5);
-    expect(events[0].start).toBeGreaterThanOrEqual(1.9); // interval minimum 2 dtk
-    for (const ev of events) { expect(ev.end - ev.start).toBeLessThan(0.3); expect(ev.min).toBeLessThanOrEqual(-0.9); }
-    const gaps = events.slice(1).map((ev, i) => ev.start - events[i].end);
-    expect(Math.max(...gaps)).toBeLessThan(4.4);
-  });
-  it('kedip dapat dimatikan', () => {
-    const e = new AnimationEngine(rng([0]));
-    const s = defaultSettings(); s.idle.enabled = false; s.breathing.enabled = false; s.blink.enabled = false;
+  it('engine tidak lagi menghasilkan kedip otomatis (dipindah ke BlinkController)', () => {
+    const e = new AnimationEngine();
+    const s = defaultSettings(); s.idle.enabled = false; s.breathing.enabled = false;
     e.setSettings(s);
     let any = false;
     for (let t = 0; t < 20; t += 1 / 30) if ((e.update(1 / 30).fill.eyeOpen ?? 0) !== 0) any = true;

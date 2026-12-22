@@ -13,7 +13,7 @@ import type { BodyFeatures, FaceFeatures, RawFeatures } from './types';
 
 const face = (o: Partial<FaceFeatures> = {}): FaceFeatures => ({
   headX: 0, headY: 0, yaw: 0, pitch: 0.55, roll: 0, eyeOpenL: 0.9, eyeOpenR: 0.9, gazeX: 0, gazeY: 0,
-  mouthOpen: 0, smile: 0, mouthWidth: 0.5, browUp: 0, browDown: 0, ...o,
+  mouthOpen: 0, smile: 0, mouthWidth: 0.5, browUp: 0, browDown: 0, squint: 0, ...o,
 });
 const body = (o: Partial<BodyFeatures> = {}): BodyFeatures => ({
   shoulderX: 0, shoulderY: 0.3, shoulderRoll: 0, shoulderWidth: 0.3, lean: 0, torsoTurn: 0, hipRoll: 0, hipX: 0, hipsVisible: true, ...o,

@@ -563,7 +563,17 @@ export const trackingView: View = async (ctx) => {
     syncTools();
   }
 
+  const deg1 = (v: number) => `${Math.round(v)}°`;
+  const signed = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}%`;
+  function setRig(edit: (r: TrackingSettings['rig']) => void) {
+    const r = structuredClone(settings.rig);
+    edit(r);
+    settings = { ...settings, rig: r };
+    changed();
+  }
+
   function renderSettings() {
+    const R = settings.rig;
     const mode = h(
       'div',
       { class: 'seg', role: 'group', 'aria-label': 'Mode tracking' },
@@ -608,6 +618,7 @@ export const trackingView: View = async (ctx) => {
       panelTitle('Mode'),
       mode,
       slider('Penghalusan', settings.smoothing, 0, 1, 0.05, (v) => { settings = { ...settings, smoothing: v }; changed(); }, pct),
+      slider('Stabilitas (zona mati: karakter diam saat Anda diam)', settings.stability, 0, 1, 0.05, (v) => { settings = { ...settings, stability: v }; changed(); }, pct),
       panelTitle('Sensitivitas'),
       slider('Keseluruhan', settings.sensitivity.global, 0, 2, 0.05, (v) => { settings = { ...settings, sensitivity: { ...settings.sensitivity, global: v } }; changed(); }, pct),
       slider('Kepala', settings.sensitivity.head, 0, 2, 0.05, (v) => { settings = { ...settings, sensitivity: { ...settings.sensitivity, head: v } }; changed(); }, pct),
@@ -616,6 +627,26 @@ export const trackingView: View = async (ctx) => {
       slider('Badan', settings.sensitivity.body, 0, 2, 0.05, (v) => { settings = { ...settings, sensitivity: { ...settings.sensitivity, body: v } }; changed(); }, pct),
       slider('Rentang gerak (porsi batas rotasi bone)', settings.range, 0.2, 1, 0.05, (v) => { settings = { ...settings, range: v }; changed(); }, pct),
       slider('Pemulihan saat tracking hilang (detik)', settings.lostRecovery, 0.1, 3, 0.1, (v) => { settings = { ...settings, lostRecovery: v }; changed(); }, (v) => `${v.toFixed(1)} dtk`),
+      panelTitle('Kepala (Head Rig)'),
+      h('p', { class: 'muted' }, 'Sudut maksimum Head Angle X (menoleh), Y (menunduk/mendongak), dan Z (miring). Default sengaja ringan.'),
+      slider('Head Angle X maks (menoleh)', R.head.yawMax, 2, 30, 1, (v) => setRig((r) => { r.head.yawMax = v; }), deg1),
+      slider('Head Angle Y maks (angguk)', R.head.pitchMax, 2, 20, 1, (v) => setRig((r) => { r.head.pitchMax = v; }), deg1),
+      slider('Head Angle Z maks (miring)', R.head.rollMax, 2, 30, 1, (v) => setRig((r) => { r.head.rollMax = v; }), deg1),
+      slider('Deformasi 2.5D (geser fitur wajah)', R.head.deform, 0, 1, 0.05, (v) => setRig((r) => { r.head.deform = v; }), pct),
+      slider('Gerak badan mengikuti posisi kepala', R.head.move, 0, 1, 0.05, (v) => setRig((r) => { r.head.move = v; }), pct),
+      panelTitle('Mata dan alis (Eye Rig)'),
+      check('Kedip tracking (mengikuti kamera)', R.eyes.trackingBlink, (v) => setRig((r) => { r.eyes.trackingBlink = v; })),
+      slider('Ambang menutup', R.eyes.blinkClose, 0.1, 0.7, 0.01, (v) => setRig((r) => { r.eyes.blinkClose = v; }), pct),
+      slider('Ambang membuka (histeresis)', R.eyes.blinkOpen, 0.2, 0.95, 0.01, (v) => setRig((r) => { r.eyes.blinkOpen = v; }), pct),
+      tbtn('eye', 'Pratinjau kedip', () => runtime.previewBlink()),
+      h('p', { class: 'muted' }, 'Kedip otomatis, kecepatan, dan interval diatur di halaman Animasi.'),
+      slider('Ruang gerak pupil di dalam mata', R.eyes.pupilRange, 0.2, 1, 0.05, (v) => setRig((r) => { r.eyes.pupilRange = v; }), pct),
+      slider('Ukuran pupil manual', R.eyes.pupil.size, -1, 1, 0.05, (v) => setRig((r) => { r.eyes.pupil.size = v; }), signed),
+      check('Kedua pupil sama ukuran', R.eyes.pupil.sync, (v) => { setRig((r) => { r.eyes.pupil.sync = v; }); renderSettings(); }),
+      ...(R.eyes.pupil.sync ? [] : [slider('Ukuran pupil kanan', R.eyes.pupil.sizeR, -1, 1, 0.05, (v) => setRig((r) => { r.eyes.pupil.sizeR = v; }), signed)]),
+      slider('Skala pupil minimum', R.eyes.pupil.min, 0.3, 1, 0.05, (v) => setRig((r) => { r.eyes.pupil.min = v; }), pct),
+      slider('Skala pupil maksimum', R.eyes.pupil.max, 1, 2, 0.05, (v) => setRig((r) => { r.eyes.pupil.max = v; }), pct),
+      slider('Gerak alis', R.brows.range, 0.2, 1, 0.05, (v) => setRig((r) => { r.brows.range = v; }), pct),
       panelTitle('Ekspresi'),
       exprSeg,
       h('p', { class: 'muted' }, 'Pilihan manual mengunci ekspresi dan mengalahkan deteksi otomatis. "Merona" tidak dapat dideteksi dari landmark, jadi hanya manual.'),

@@ -8,29 +8,14 @@
 //  - Bagian tertentu dapat dimatikan lewat pengaturan.
 
 import type { Layer } from '../model';
-import { DEG, applyPose, boundLayerIds, clampDelta, descendantsOf, type Bone, type BoneRole, type Pose, type RigState } from '../rig';
+import { buildFaceIndex, mapFace, type FaceIndex, type LayerInfo, type LayerOverride } from './faceRig';
+import { DEG, applyPose, boundLayerIds, clampDelta, descendantsOf, type Binding, type Bone, type BoneRole, type Pose, type RigState } from '../rig';
 import type { Expression, MouthShape, Normalized } from './types';
-import { MOUTH_SHAPES, clamp } from './types';
+import { clamp } from './types';
 import type { TrackingSettings } from './settings';
 
-export interface LayerInfo {
-  id: string;
-  category: string;
-  name: string;
-  /** pusat layer di dunia dan ukuran efektif (piksel dunia) */
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-export interface LayerOverride {
-  dx: number;
-  dy: number;
-  sx: number;
-  sy: number;
-  visible?: boolean;
-}
+export { BLUSH_WORDS, assignSides, displayGazeX, resolveMouthMap } from './faceRig';
+export type { LayerInfo, LayerOverride } from './faceRig';
 
 export interface RuntimePose {
   pose: Pose;
@@ -66,69 +51,8 @@ export interface MapInput {
   rig: RigState;
   layers: readonly LayerInfo[];
   settings: TrackingSettings;
-}
-
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-
-type Side = 'L' | 'R' | 'both';
-/** Sisi layar tiap layer pada satu kelompok (mata/pupil) berdasarkan posisi X. */
-export function assignSides(items: readonly LayerInfo[]): Map<string, Side> {
-  const out = new Map<string, Side>();
-  if (items.length === 0) return out;
-  if (items.length === 1) {
-    out.set(items[0].id, 'both');
-    return out;
-  }
-  const xs = items.map((i) => i.x).sort((a, b) => a - b);
-  const mid = xs[Math.floor((xs.length - 1) / 2)] + (xs[Math.ceil((xs.length - 1) / 2)] - xs[Math.floor((xs.length - 1) / 2)]) / 2;
-  for (const i of items) out.set(i.id, i.x < mid ? 'L' : i.x > mid ? 'R' : 'both');
-  return out;
-}
-
-const MOUTH_WORDS: Record<MouthShape, RegExp> = {
-  tutup: /tutup|closed|close|rapat/i,
-  kecil: /kecil|small/i,
-  sedang: /sedang|medium|mid/i,
-  lebar: /lebar|wide|besar|large|open|buka/i,
-  senyum: /senyum|smile|happy/i,
-};
-
-/** Pemetaan bentuk mulut -> id layer: manual (pengaturan) diprioritaskan, selebihnya dari nama bagian. */
-export function resolveMouthMap(mouthLayers: readonly LayerInfo[], manual: Partial<Record<MouthShape, string>>): Partial<Record<MouthShape, string>> {
-  const map: Partial<Record<MouthShape, string>> = {};
-  const ids = new Set(mouthLayers.map((l) => l.id));
-  for (const s of MOUTH_SHAPES) if (manual[s] && ids.has(manual[s] as string)) map[s] = manual[s];
-  for (const s of MOUTH_SHAPES) {
-    if (map[s]) continue;
-    const used = new Set(Object.values(map));
-    const found = mouthLayers.find((l) => !used.has(l.id) && MOUTH_WORDS[s].test(l.name));
-    if (found) map[s] = found.id;
-  }
-  return map;
-}
-
-const ORDER: MouthShape[] = ['tutup', 'kecil', 'sedang', 'lebar'];
-function nearestMapped(shape: MouthShape, map: Partial<Record<MouthShape, string>>): string | undefined {
-  if (map[shape]) return map[shape];
-  const base = shape === 'senyum' ? 'kecil' : shape;
-  const i = ORDER.indexOf(base);
-  for (let d = 1; d < ORDER.length; d++) {
-    for (const j of [i - d, i + d]) if (j >= 0 && j < ORDER.length && map[ORDER[j]]) return map[ORDER[j]];
-  }
-  return map.senyum;
-}
-
-export const BLUSH_WORDS = /pipi|blush|merona|rona/i;
-
-/**
- * Arah pandang pupil yang ditampilkan (-1..1, positif = kanan layar). Dasarnya gaze dari blendshape,
- * dikurangi pengaruh putaran kepala: saat pengguna menoleh sambil tetap menatap layar, matanya berputar
- * balik di dalam kepala, padahal sprite depan tidak ikut menoleh sehingga pupil tampak bergerak berlawanan.
- * `headComp` menambahkan sebagian yaw agar pupil tidak "melawan" gerak kepala. `invert` membalik hasil.
- */
-export function displayGazeX(n: Pick<Normalized, 'gazeX' | 'yaw'>, gaze: { invert: boolean; headComp: number }): number {
-  const v = clamp(n.gazeX + gaze.headComp * n.yaw, -1, 1);
-  return gaze.invert ? -v : v;
+  /** indeks wajah yang sudah dihitung (hindari membangun ulang tiap frame) */
+  index?: FaceIndex;
 }
 
 /** Bone akar (tanpa induk) dari rantai yang memuat `id`. */
@@ -143,23 +67,40 @@ export function rootBone(bones: readonly Bone[], id: string): Bone | undefined {
   return cur;
 }
 
-export function mapTracking(input: MapInput): RuntimePose {
-  const { n, rig, layers, settings: S } = input;
+/** Rotasi (rad) dari nilai ternormalisasi v (-1..1) dengan batas sudut `maxDeg`; batas rotasi bone tetap dihormati. */
+function rotationDeg(bone: Bone, v: number, maxDeg: number): number {
+  return clampDelta(bone, clamp(v, -1, 1) * maxDeg * DEG);
+}
+
+/**
+ * Rig wajah hierarkis: layer mata/pupil/alis/mulut yang belum terikat ke bone dipasang ke bone kepala
+ * (hanya saat runtime; ikatan tersimpan tidak diubah) sehingga ikut berputar dan bergeser bersama kepala.
+ */
+export function withFaceHierarchy(rig: RigState, layers: readonly LayerInfo[]): RigState {
+  const head = boneOfRole(rig.bones, 'head');
+  if (!head) return rig;
+  const bound = new Set(rig.bindings.map((b) => b.layerId));
+  const face = new Set(['eyes', 'pupils', 'eyebrows', 'mouth']);
+  const extra: Binding[] = [];
+  for (const l of layers) if (face.has(l.category) && !bound.has(l.id)) extra.push({ layerId: l.id, boneId: head.id });
+  return extra.length ? { bones: rig.bones, bindings: [...rig.bindings, ...extra] } : rig;
+}
+
+/** Pose bone dan pergeseran subtree dari nilai tracking (tanpa layer wajah). */
+export function mapPose(input: MapInput): Pick<RuntimePose, 'pose' | 'offsets'> {
+  const { n, rig, settings: S } = input;
   const bones = rig.bones;
   const sens = S.sensitivity;
   const gHead = sens.global * sens.head;
-  const gEyes = sens.global * sens.eyes;
-  const gMouth = sens.global * sens.mouth;
   const gBody = sens.global * sens.body;
   const on = S.parts;
-  const range = S.range;
+  const R = S.rig.head;
 
   const pose: Pose = {};
   const offsets: RuntimePose['offsets'] = {};
-  const addPose = (b: Bone | undefined, v: number) => {
+  const addPose = (b: Bone | undefined, angle: number) => {
     if (!b) return;
-    pose[b.id] = (pose[b.id] ?? 0) + rotationFor(b, v, range);
-    pose[b.id] = clampDelta(b, pose[b.id]);
+    pose[b.id] = clampDelta(b, (pose[b.id] ?? 0) + angle);
   };
   // Translasi tubuh kaku HANYA boleh dipasang pada bone akar rantai: menggeser anak saja akan membuat
   // celah di sendi (mis. kepala terlepas dari leher/badan). Gerak kepala relatif terhadap badan dinyatakan
@@ -167,11 +108,10 @@ export function mapTracking(input: MapInput): RuntimePose {
   const addOffset = (b: Bone | undefined, dx: number, dy: number) => {
     const root = b ? rootBone(bones, b.id) : undefined;
     if (!root) return;
-    b = root;
-    const o = offsets[b.id] ?? { dx: 0, dy: 0 };
+    const o = offsets[root.id] ?? { dx: 0, dy: 0 };
     o.dx += dx;
     o.dy += dy;
-    offsets[b.id] = o;
+    offsets[root.id] = o;
   };
 
   const head = boneOfRole(bones, 'head');
@@ -180,109 +120,44 @@ export function mapTracking(input: MapInput): RuntimePose {
   const abdomen = boneOfRole(bones, 'abdomen');
   const waist = boneOfRole(bones, 'waist');
 
-  // ---- kepala dan leher ----
+  // ---- Head Angle Z (miring) dibagi ke kepala dan leher; sudut dibatasi `rollMax` ----
   const headOn = on.head && !!head;
   const neckOn = on.neck && !!neck;
   const wHead = headOn ? (neckOn ? 0.65 : 1) : 0;
   const wNeck = neckOn ? (headOn ? 0.35 : 1) : 0;
-  if (headOn) addPose(head, n.roll * gHead * wHead);
-  if (neckOn) addPose(neck, (n.roll * wNeck + n.headX * 0.2) * gHead);
-  if (headOn && head) {
+  const roll = clamp(n.roll * gHead, -1, 1);
+  if (headOn) addPose(head, rotationDeg(head!, roll * wHead, R.rollMax));
+  if (neckOn) addPose(neck, rotationDeg(neck!, roll * wNeck + clamp(n.headX * gHead, -1, 1) * 0.2, R.rollMax));
+  if (headOn && head && R.move > 0) {
     const ref = Math.max(head.length, 20);
-    addOffset(head, n.headX * gHead * 0.3 * ref, n.headY * gHead * 0.2 * ref);
+    addOffset(head, n.headX * gHead * R.move * ref, n.headY * gHead * R.move * 0.67 * ref);
   }
 
   // ---- badan ----
-  if (on.chest) addPose(chest, (n.shoulderRoll * 0.7 + n.lean * 0.45) * gBody);
-  if (on.abdomen) addPose(abdomen, (n.lean * 0.35 + n.shoulderRoll * 0.1) * gBody);
-  if (on.waist) addPose(waist, (n.hipRoll * 0.6 + n.lean * 0.25) * gBody);
+  const range = S.range;
+  const body = (b: Bone | undefined, v: number) => addPose(b, rotationFor(b as Bone, v, range));
+  if (on.chest && chest) body(chest, (n.shoulderRoll * 0.7 + n.lean * 0.45) * gBody);
+  if (on.abdomen && abdomen) body(abdomen, (n.lean * 0.35 + n.shoulderRoll * 0.1) * gBody);
+  if (on.waist && waist) body(waist, (n.hipRoll * 0.6 + n.lean * 0.25) * gBody);
   if (on.chest && chest) {
     const ref = Math.max(chest.length, 30);
     addOffset(chest, (n.bodyX * 0.25 + n.torsoTurn * 0.1) * gBody * ref, n.bodyY * 0.2 * gBody * ref);
   }
+  return { pose, offsets };
+}
 
-  // ---- override layer (wajah) ----
-  const by = (cat: string) => layers.filter((l) => l.category === cat);
-  const eyes = by('eyes');
-  const pupils = by('pupils');
-  const brows = by('eyebrows');
-  const mouths = by('mouth');
-  const heads = by('head');
-  const out: Record<string, LayerOverride> = {};
-  const ov = (id: string): LayerOverride => (out[id] ??= { dx: 0, dy: 0, sx: 1, sy: 1 });
-
-  const headW = heads[0]?.w ?? (eyes.length > 1 ? (Math.max(...eyes.map((e) => e.x)) - Math.min(...eyes.map((e) => e.x))) * 2.2 : 200);
-  const faceLayers = [...eyes, ...pupils, ...brows, ...mouths];
-  if (on.head) {
-    const px = n.yaw * gHead * 0.1 * headW;
-    const py = n.pitch * gHead * 0.06 * headW;
-    for (const l of faceLayers) {
-      const o = ov(l.id);
-      o.dx += px;
-      o.dy += py;
-    }
-  }
-
-  const blink = (open: number) => {
-    const o = clamp(1 - (1 - open) * gEyes, 0, 1);
-    return o >= 0.9 ? 1 : lerp(0.08, 1, o / 0.9);
-  };
-  const eyeSides = assignSides(eyes);
-  const openOf = (side: Side) => (side === 'L' ? n.eyeOpenL : side === 'R' ? n.eyeOpenR : (n.eyeOpenL + n.eyeOpenR) / 2);
-  if (on.eyes) for (const e of eyes) ov(e.id).sy *= blink(openOf(eyeSides.get(e.id) ?? 'both'));
-
-  const pupilSides = assignSides(pupils);
-  if (pupils.length) {
-    for (const p of pupils) {
-      const nearest = eyes.length ? eyes.reduce((a, b) => (Math.abs(b.x - p.x) < Math.abs(a.x - p.x) ? b : a)) : null;
-      // pupil mengikuti sisi mata terdekat (bila ada); tanpa mata, dari posisinya sendiri
-      const side = nearest ? (eyeSides.get(nearest.id) ?? 'both') : (pupilSides.get(p.id) ?? 'both');
-      const maxPx = (nearest ? nearest.w : p.w * 1.5) * 0.22;
-      const o = ov(p.id);
-      if (on.pupils) {
-        o.dx += displayGazeX(n, S.gaze) * gEyes * maxPx;
-        o.dy += n.gazeY * gEyes * maxPx * 0.7;
-      }
-      if (on.eyes) o.sy *= blink(openOf(side));
-    }
-  }
-
-  if (on.brows) {
-    const ref = headW * 0.06;
-    for (const b of brows) ov(b.id).dy += -n.brow * gEyes * ref;
-  }
-
-  // ---- mulut ----
-  const map = resolveMouthMap(mouths, S.mouthMap);
-  const mapped = Object.keys(map).length;
-  if (on.mouth && mouths.length) {
-    if (mapped >= 2) {
-      const chosen = nearestMapped(input.mouth, map);
-      const mappedIds = new Set(Object.values(map));
-      for (const m of mouths) if (mappedIds.has(m.id)) ov(m.id).visible = m.id === chosen;
-    } else {
-      // satu sprite mulut: bentuk diperkirakan dengan skala (bukan sprite berbeda)
-      const open = clamp(n.mouthOpen * gMouth, 0, 1);
-      for (const m of mouths) {
-        const o = ov(m.id);
-        // sprite apa adanya = posisi netral (skala 1); membuka mulut memperbesar sprite
-        o.sy *= 1 + 0.9 * open;
-        o.sx *= 1 + 0.5 * (n.mouthWidth - 0.5);
-      }
-    }
-  }
-
-  // ---- merona: layer bernama pipi/blush/merona hanya tampil saat ekspresi "merona" ----
-  for (const l of layers) {
-    if (BLUSH_WORDS.test(l.name)) ov(l.id).visible = input.expression === 'merona';
-  }
-
-  return { pose, offsets, layers: out, mouth: input.mouth };
+/** Pemetaan lengkap (pose + layer wajah). Dipakai langsung oleh tes dan jalur tanpa penggabungan animasi. */
+export function mapTracking(input: MapInput): RuntimePose {
+  const { pose, offsets } = mapPose(input);
+  const index = input.index ?? buildFaceIndex(input.layers);
+  const layers = mapFace({ n: input.n, expression: input.expression, mouth: input.mouth, index, settings: input.settings });
+  return { pose, offsets, layers, mouth: input.mouth };
 }
 
 /**
  * Menghasilkan layer untuk dirender: pose rig (kaku) + geser subtree + override layer.
- * Murni: tidak mengubah `layers` maupun `rig`.
+ * Override dinyatakan dalam kerangka lokal bone layer: dx/dy diputar sebesar perubahan sudut bone layer itu
+ * (mis. kepala miring), sehingga bagian wajah tidak mengalami transformasi ganda. Murni.
  */
 export function applyRuntime(layers: readonly Layer[], rig: RigState, rt: RuntimePose): Layer[] {
   const posed = applyPose(layers, rig, rt.pose);
@@ -299,14 +174,25 @@ export function applyRuntime(layers: readonly Layer[], rig: RigState, rt: Runtim
       }
     }
   }
-  return posed.map((l) => {
+  return posed.map((l, i) => {
     const s = shift.get(l.id);
     const o = rt.layers[l.id];
     if (!s && !o) return l;
+    let odx = o?.dx ?? 0;
+    let ody = o?.dy ?? 0;
+    const d = l.rotation - layers[i].rotation; // perubahan sudut bone yang diikuti layer
+    if (d !== 0 && (odx || ody)) {
+      const c = Math.cos(d);
+      const sn = Math.sin(d);
+      const rx = odx * c - ody * sn;
+      ody = odx * sn + ody * c;
+      odx = rx;
+    }
     return {
       ...l,
-      x: l.x + (s?.dx ?? 0) + (o?.dx ?? 0),
-      y: l.y + (s?.dy ?? 0) + (o?.dy ?? 0),
+      x: l.x + (s?.dx ?? 0) + odx,
+      y: l.y + (s?.dy ?? 0) + ody,
+      rotation: l.rotation + (o?.rot ?? 0),
       scaleX: l.scaleX * (o?.sx ?? 1),
       scaleY: l.scaleY * (o?.sy ?? 1),
       visible: o?.visible ?? l.visible,

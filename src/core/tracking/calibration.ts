@@ -208,6 +208,8 @@ function normalizeFace(f: FaceFeatures, c: Calibration): Partial<Normalized> {
     smile: clamp((f.smile - nu.smile) / Math.max(r.smile, 1e-3), 0, 1),
     mouthWidth: f.mouthWidth,
     brow: sym(f.browUp - f.browDown - nu.brow, 0.5),
+    // blendshape eyeSquint naik ringan saat tersenyum/membelalak; ambang 0.2 membuang derau netral
+    eyeSquint: clamp((f.squint - 0.2) / 0.6, 0, 1),
   };
 }
 

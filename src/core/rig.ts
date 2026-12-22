@@ -170,10 +170,6 @@ export function boneById(bones: readonly Bone[], id: string | null): Bone | unde
   return id === null ? undefined : bones.find((b) => b.id === id);
 }
 
-export function childrenOf(bones: readonly Bone[], id: string): Bone[] {
-  return bones.filter((b) => b.parentId === id);
-}
-
 /** Semua keturunan (anak, cucu, ...) dari sebuah bone, tidak termasuk bone itu sendiri. */
 export function descendantsOf(bones: readonly Bone[], id: string): Set<string> {
   const out = new Set<string>();

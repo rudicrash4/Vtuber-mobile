@@ -5,10 +5,11 @@ import { CalibrationSession, defaultCalibration, normalize, type Calibration, ty
 import { ExpressionTracker, classifyMouth } from './expression';
 import { extractFeatures } from './features';
 import { OneEuro, paramsForSmoothing } from './filters';
+import { ChannelStabilizer, bandScale } from './stabilizer';
 import { mapTracking, type LayerInfo, type RuntimePose } from './mapper';
 import type { TrackingSettings } from './settings';
 import { defaultSettings } from './settings';
-import { NEUTRAL, type DetectionFrame, type Expression, type MouthShape, type Normalized, type RawFeatures } from './types';
+import { NEUTRAL, clamp, type DetectionFrame, type Expression, type MouthShape, type Normalized, type RawFeatures } from './types';
 import type { RigState } from '../rig';
 
 export type TrackStatus = 'idle' | 'searching' | 'tracking' | 'lost';
@@ -23,7 +24,7 @@ export interface PipelineState {
   raw: RawFeatures;
 }
 
-const FACE_KEYS: (keyof Normalized)[] = ['headX', 'headY', 'yaw', 'pitch', 'roll', 'eyeOpenL', 'eyeOpenR', 'gazeX', 'gazeY', 'mouthOpen', 'smile', 'mouthWidth', 'brow'];
+const FACE_KEYS: (keyof Normalized)[] = ['headX', 'headY', 'yaw', 'pitch', 'roll', 'eyeOpenL', 'eyeOpenR', 'gazeX', 'gazeY', 'mouthOpen', 'smile', 'mouthWidth', 'brow', 'eyeSquint'];
 const BODY_KEYS: (keyof Normalized)[] = ['bodyX', 'bodyY', 'shoulderRoll', 'lean', 'hipRoll', 'torsoTurn'];
 
 /** Waktu (ms) tanpa deteksi sebelum dianggap hilang. */
@@ -32,6 +33,9 @@ export const LOST_AFTER_MS = 300;
 const SNAP = 0.01;
 /** Tanpa frame baru selama ini (kamera macet/tab tersembunyi) dianggap hilang. */
 const STALL_MS = 800;
+/** Setelah wajah pulih, laju perubahan dipelankan selama ini agar avatar tidak melompat ke pose baru. */
+export const REACQUIRE_MS = 600;
+const REACQUIRE_BOOST = 0.5;
 
 function speedFor(key: keyof Normalized): number {
   if (key === 'eyeOpenL' || key === 'eyeOpenR') return 3; // kedipan harus cepat
@@ -58,6 +62,9 @@ export class TrackingPipeline {
   private active = false;
   private session: CalibrationSession | null = null;
   private lastBlend: Record<string, number> | null = null;
+  private readonly stab = new ChannelStabilizer();
+  private faceWasLive = false;
+  private faceReacquireUntil = -Infinity;
 
   constructor(settings: TrackingSettings = defaultSettings(), calibration: Calibration = defaultCalibration()) {
     this.settings = settings;
@@ -155,6 +162,12 @@ export class TrackingPipeline {
     const hasFace = this.live(this.faceSeen, this.faceMiss, tMs);
     const hasBody = this.live(this.bodySeen, this.bodyMiss, tMs);
 
+    if (hasFace && !this.faceWasLive) {
+      // wajah baru terdeteksi (atau pulih setelah hilang): buang jangkar usang dan pelankan gerak awal
+      this.faceReacquireUntil = tMs + REACQUIRE_MS;
+      for (const k of FACE_KEYS) this.stab.reset(k);
+    }
+    this.faceWasLive = hasFace;
     if (frame.faceRan && faceF && frame.face) this.lastBlend = frame.face.blendshapes;
     if (hasFace && frame.faceRan && faceF) {
       const { n } = normalize({ face: faceF, body: null }, this.calibration);
@@ -170,10 +183,17 @@ export class TrackingPipeline {
   }
 
   private applyChannels(n: Partial<Normalized>, keys: (keyof Normalized)[], tMs: number): void {
+    const scale = bandScale(this.settings.stability);
+    // mode Langsung (smoothing kecil) mengizinkan laju perubahan lebih tinggi daripada mode Halus
+    const rateMul = 1 + 3 * (1 - clamp(this.settings.smoothing, 0, 1));
+    const boost = rateMul * (keys === FACE_KEYS && tMs < this.faceReacquireUntil ? REACQUIRE_BOOST : 1);
+    const t = tMs / 1000;
     for (const k of keys) {
       const v = n[k];
       if (typeof v !== 'number') continue;
-      this.n[k] = this.filters.get(k)!.filter(v, tMs / 1000);
+      const gated = this.stab.gate(k, v, scale);
+      const smooth = this.filters.get(k)!.filter(gated, t);
+      this.n[k] = this.stab.slew(k, this.n[k], smooth, t, boost);
     }
   }
 
@@ -210,6 +230,7 @@ export class TrackingPipeline {
       const next = this.n[key] + (target - this.n[key]) * k;
       this.n[key] = Math.abs(next - target) < SNAP ? target : next;
       this.filters.get(key)?.set(this.n[key], tMs / 1000); // filter melanjutkan dari nilai saat ini
+      this.stab.reset(key);
     }
   }
 
@@ -259,6 +280,9 @@ export class TrackingPipeline {
     this.faceMiss = null;
     this.bodyMiss = null;
     this.lastBlend = null;
+    this.stab.reset();
+    this.faceWasLive = false;
+    this.faceReacquireUntil = -Infinity;
   }
 
   runtime(rig: RigState, layers: readonly LayerInfo[], tMs: number): RuntimePose {

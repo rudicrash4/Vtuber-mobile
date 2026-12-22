@@ -46,7 +46,7 @@ export interface AnimSettings {
   interpolate: boolean;
   idle: { enabled: boolean; intensity: number };
   breathing: { enabled: boolean; intensity: number; period: number };
-  blink: { enabled: boolean; intervalMin: number; intervalMax: number; duration: number };
+  blink: { enabled: boolean; intervalMin: number; intervalMax: number; duration: number; speed: number };
   expression: { manual: Expression | 'auto'; intensity: number; transition: number };
   mouth: { manual: MouthShape | 'auto' };
   physics: {
@@ -71,7 +71,7 @@ export function defaultSettings(): AnimSettings {
     interpolate: true,
     idle: { enabled: true, intensity: 0.6 },
     breathing: { enabled: true, intensity: 0.7, period: 4 },
-    blink: { enabled: true, intervalMin: 2.5, intervalMax: 6, duration: 0.16 },
+    blink: { enabled: true, intervalMin: 2.5, intervalMax: 6, duration: 0.16, speed: 1 },
     expression: { manual: 'auto', intensity: 1, transition: 0.25 },
     mouth: { manual: 'auto' },
     physics: { enabled: true, intensity: 1, stiffness: 0.5, damping: 0.45, gravity: 0.3, inertia: 0.8, bones: {} },
@@ -99,7 +99,7 @@ export function sanitizeSettings(raw: unknown): AnimSettings {
     interpolate: bool(r.interpolate, d.interpolate),
     idle: { enabled: bool(idle.enabled, d.idle.enabled), intensity: num(idle.intensity, 0, 1, d.idle.intensity) },
     breathing: { enabled: bool(br.enabled, d.breathing.enabled), intensity: num(br.intensity, 0, 1.5, d.breathing.intensity), period: num(br.period, 2, 10, d.breathing.period) },
-    blink: { enabled: bool(bl.enabled, d.blink.enabled), intervalMin: num(bl.intervalMin, 1, 10, d.blink.intervalMin), intervalMax: num(bl.intervalMax, 1.5, 15, d.blink.intervalMax), duration: num(bl.duration, 0.08, 0.5, d.blink.duration) },
+    blink: { enabled: bool(bl.enabled, d.blink.enabled), intervalMin: num(bl.intervalMin, 1, 10, d.blink.intervalMin), intervalMax: num(bl.intervalMax, 1.5, 15, d.blink.intervalMax), duration: num(bl.duration, 0.08, 0.5, d.blink.duration), speed: num(bl.speed, 0.5, 2, d.blink.speed) },
     expression: {
       manual: (EXPRESSIONS as readonly string[]).includes(ex.manual as string) ? (ex.manual as Expression) : 'auto',
       intensity: num(ex.intensity, 0, 1, d.expression.intensity),

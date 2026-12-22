@@ -5,10 +5,12 @@
 
 import type { Layer } from '../model';
 import { clampDelta, type RigState } from '../rig';
-import { applyRuntime, mapTracking, type LayerInfo, type RuntimePose } from '../tracking/mapper';
+import { BlinkController, type BlinkConfig } from '../tracking/blink';
+import { buildFaceIndex, mapFace, type FaceIndex } from '../tracking/faceRig';
+import { applyRuntime, mapPose, withFaceHierarchy, type LayerInfo, type RuntimePose } from '../tracking/mapper';
 import type { TrackingPipeline } from '../tracking/pipeline';
 import type { TrackingSettings } from '../tracking/settings';
-import { NEUTRAL, type Expression, type MouthShape, type Normalized } from '../tracking/types';
+import { NEUTRAL, clamp, type Expression, type MouthShape, type Normalized } from '../tracking/types';
 import {
   EXPRESSION_PROFILE,
   ExpressionBlender,
@@ -17,6 +19,7 @@ import {
   TrackSmoother,
   animationMapSettings,
   animationNormalized,
+  combineFace,
   expressionLayerIds,
   mergeRuntime,
   resolveExpression,
@@ -70,12 +73,39 @@ export function physicsParams(s: AnimSettings): PhysicsParams {
   };
 }
 
+/** Konfigurasi kedip dari pengaturan animasi (otomatis, kecepatan, interval) dan tracking (histeresis). */
+export function blinkConfig(a: AnimSettings, t: TrackingSettings): BlinkConfig {
+  const e = t.rig.eyes;
+  return {
+    auto: a.blink.enabled,
+    tracking: e.trackingBlink && t.parts.eyes,
+    speed: a.blink.speed,
+    duration: a.blink.duration,
+    intervalMin: a.blink.intervalMin,
+    intervalMax: a.blink.intervalMax,
+    close: e.blinkClose,
+    open: e.blinkOpen,
+  };
+}
+
+/** Pengaturan untuk Face Rig: sensitivitas/saklar sudah diterapkan di combineFace, jadi di sini netral. */
+function faceConfigs(ts: TrackingSettings): { on: TrackingSettings; off: TrackingSettings } {
+  const base: TrackingSettings = { ...ts, sensitivity: { global: 1, head: 1, eyes: 1, mouth: 1, body: 1 } };
+  const parts = { head: true, neck: true, chest: true, abdomen: true, waist: true, eyes: true, pupils: true, brows: true };
+  return { on: { ...base, parts: { ...parts, mouth: true } }, off: { ...base, parts: { ...parts, mouth: false } } };
+}
+
 export class AvatarRuntime {
   readonly anim: AnimationEngine;
   readonly physics = new PhysicsSim();
   private layers: readonly Layer[];
   private infos: readonly LayerInfo[];
   private rig: RigState;
+  /** rig + ikatan wajah-ke-kepala untuk layer wajah yang belum terikat (hanya runtime) */
+  private rigF: RigState;
+  private faceIndex: FaceIndex;
+  readonly blink: BlinkController;
+  private faceCfg: { on: TrackingSettings; off: TrackingSettings };
   private pipeline: TrackingPipeline | null;
   private settings: AnimSettings;
   private trackSettings: TrackingSettings;
@@ -102,18 +132,29 @@ export class AvatarRuntime {
     this.layers = d.layers;
     this.infos = d.infos;
     this.rig = d.rig;
+    this.rigF = withFaceHierarchy(d.rig, d.infos);
+    this.faceIndex = buildFaceIndex(d.infos);
     this.pipeline = d.pipeline;
     this.anim = d.anim;
     this.settings = d.settings;
     this.trackSettings = d.trackSettings;
     this.onFrame = d.onFrame;
     this.exprLayers = expressionLayerIds(d.infos);
+    this.blink = new BlinkController(blinkConfig(d.settings, d.trackSettings));
+    this.faceCfg = faceConfigs(d.trackSettings);
     this.applySettings();
     this.physics.setRig(d.rig.bones);
     this.physics.setParams(physicsParams(d.settings));
   }
 
+  /** Memulai satu kedip sekarang (tombol Pratinjau kedip). */
+  previewBlink(): void {
+    this.blink.preview();
+    this.wake();
+  }
+
   private applySettings(): void {
+    this.blink?.setConfig(blinkConfig(this.settings, this.trackSettings));
     this.anim.setSettings(this.settings);
     this.anim.idleCap = ANIM_PROFILES[this.settings.profile].idleCap;
   }
@@ -126,6 +167,8 @@ export class AvatarRuntime {
   }
   setTrackingSettings(t: TrackingSettings): void {
     this.trackSettings = t;
+    this.faceCfg = faceConfigs(t);
+    this.blink.setConfig(blinkConfig(this.settings, t));
     this.wake();
   }
   setPipeline(p: TrackingPipeline | null): void {
@@ -135,6 +178,8 @@ export class AvatarRuntime {
   }
   setRig(rig: RigState, layers: readonly Layer[], infos: readonly LayerInfo[]): void {
     this.rig = rig;
+    this.rigF = withFaceHierarchy(rig, infos);
+    this.faceIndex = buildFaceIndex(infos);
     this.layers = layers;
     this.infos = infos;
     this.exprLayers = expressionLayerIds(infos);
@@ -155,6 +200,7 @@ export class AvatarRuntime {
     this.smoother.reset(NEUTRAL);
     this.exprBlend = new ExpressionBlender();
     this.mouthSel = new MouthSelector(0.08);
+    this.blink.reset();
     this.pipeline?.reset();
     this.wake();
   }
@@ -203,14 +249,25 @@ export class AvatarRuntime {
 
     // 4) pose: tracking + animasi, digabung per kanal
     const profile = EXPRESSION_PROFILE[this.exprBlend.shown];
-    const profileScale = this.resolved.source === 'tracking' ? 0 : this.exprBlend.mix * (this.resolved.source === 'manual' ? S.expression.intensity : 1) * S.master;
-    const animN = animationNormalized(anim, this.fillW, profile.v, profileScale);
+    const exprMix = this.exprBlend.mix * (this.resolved.source === 'manual' ? S.expression.intensity : 1) * S.master;
+    // sumber tracking: kanal yang dilacak kamera tidak ditimpa profil; kanal khusus Rig (sudut mata/alis,
+    // ukuran pupil, mata tersenyum) tetap mengikuti ekspresi walau ekspresi berasal dari tracking.
+    const profileScale = this.resolved.source === 'tracking' ? 0 : exprMix;
+    const animN = animationNormalized(anim, this.fillW, profile.v, profileScale, this.resolved.source === 'none' ? 0 : exprMix);
     const ts = this.trackSettings;
     const forceMouth = !ts.parts.mouth && (!faceLive || S.mouth.manual !== 'auto');
-    const trackCfg = forceMouth ? { ...ts, parts: { ...ts.parts, mouth: true } } : ts;
-    const A = mapTracking({ n: tn, expression: shown, mouth, rig: this.rig, layers: this.infos, settings: trackCfg });
-    const B = mapTracking({ n: animN, expression: shown, mouth, rig: this.rig, layers: this.infos, settings: animationMapSettings(ts) });
-    const merged = mergeRuntime(A, B, this.rig);
+
+    // 4a) kedip: dua mekanisme terpisah (otomatis + tracking) dikoordinasikan oleh BlinkController
+    const gEyes = ts.sensitivity.global * ts.sensitivity.eyes;
+    const trackOpen = (v: number) => clamp(1 - (1 - v) * gEyes, 0, 1);
+    const open = this.blink.update(dt, { trackL: trackOpen(tn.eyeOpenL), trackR: trackOpen(tn.eyeOpenR), live: faceLive, gazeDown: tn.gazeY });
+
+    // 4b) wajah: satu Normalized gabungan -> Face Rig (hierarki lokal kepala); pose bone: tracking + animasi
+    const face = combineFace(tn, animN, ts.sensitivity, forceMouth ? { ...ts.parts, mouth: true } : ts.parts, open);
+    const A = mapPose({ n: tn, expression: shown, mouth, rig: this.rig, layers: this.infos, settings: ts });
+    const B = mapPose({ n: animN, expression: shown, mouth, rig: this.rig, layers: this.infos, settings: animationMapSettings(ts) });
+    const merged = mergeRuntime({ ...A, layers: {}, mouth }, { ...B, layers: {}, mouth }, this.rig);
+    merged.layers = mapFace({ n: face, expression: shown, mouth, index: this.faceIndex, settings: forceMouth || ts.parts.mouth ? this.faceCfg.on : this.faceCfg.off });
     for (const [id, e] of this.exprLayers) {
       const o = (merged.layers[id] ??= { dx: 0, dy: 0, sx: 1, sy: 1 });
       o.visible = e === shown;
@@ -225,7 +282,7 @@ export class AvatarRuntime {
 
     this.frames++;
     this.state = { expression: shown, expressionSource: this.resolved.source, mouth, faceLive, bodyLive, physicsBones: this.physics.boneCount };
-    this.onFrame(applyRuntime(this.layers, this.rig, merged as RuntimePose));
+    this.onFrame(applyRuntime(this.layers, this.rigF, merged as RuntimePose));
     this.measure(nowMs);
 
     return (
@@ -235,7 +292,8 @@ export class AvatarRuntime {
       !this.smoother.converged(this.target) ||
       !this.fillW.settled(faceLive, bodyLive) ||
       !this.exprBlend.settled(this.resolved.value, targetMix) ||
-      this.mouthSel.current !== cand
+      this.mouthSel.current !== cand ||
+      this.blink.isBusy()
     );
   }
 

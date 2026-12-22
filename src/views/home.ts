@@ -101,6 +101,7 @@ export const homeView: View = async (ctx) => {
         statusItem(true, 'Fase 5.1: UI Animasi ringkas, kamera lebih cepat tampil, arsitektur modular'),
         statusItem(true, 'Fase 6: banyak model per proyek, pustaka aset per sprite sheet, gizmo transformasi, pilih tembus'),
         statusItem(true, 'Startup tahan gagal: tahap startup, log error, dan tombol Salin Log (0.6.3)'),
+        statusItem(true, 'Tracking stabil, Eye/Head Rig, kedip terpisah, ekspor/impor .vtmodel (0.6.4)'),
         statusItem(true, 'Fase 6.2: PSD sebagai satu aset karakter, tambah ke Rakitan satu aksi; scroll daftar bagian diperbaiki'),
         statusItem(true, 'Fase 6.1: impor PSD ke Pustaka (pilih layer, nama, kategori; posisi dan urutan dipertahankan)'),
         statusItem(false, 'Live Studio dan ekspor: belum tersedia'),

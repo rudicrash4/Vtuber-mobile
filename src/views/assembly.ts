@@ -780,6 +780,7 @@ export const assemblyView: View = async (ctx) => {
     active: model,
     beforeChange: () => flush(),
     onError: (m) => say(m, 'err'),
+    onInfo: (m) => say(m, 'ok'),
   });
   const modelDetails = h('details', { class: 'model-details' }, h('summary', {}, `Model: ${model.name}`), modelBarHost);
   // Hanya bilah cari yang tetap; pemilih model dan alat pilih-banyak ikut di dalam daftar agar area gulir memakai sisa tinggi panel.
