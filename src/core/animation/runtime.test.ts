@@ -238,3 +238,61 @@ describe('Scheduler + runtime: tab tersembunyi dan cleanup', () => {
     expect(steps('performance')).toBeLessThan(steps('quality') * 0.7);
   });
 });
+
+describe('AvatarRuntime: lip sync mikrofon', () => {
+  const mic = (level = 0) => ({ active: true, level, read() { return this.level; } });
+  const visible = (t: ReturnType<typeof setup>, id: string) => t.layer(id).visible && t.layer(id).opacity > 0.5;
+
+  it('tanpa mikrofon: tidak ada perubahan perilaku (mulut tertutup)', () => {
+    const t = setup(quiet);
+    t.step(500);
+    expect(t.rt.state.mouth).toBe('tutup');
+    expect(t.rt.micState.active).toBe(false);
+    expect(visible(t, 'L-m1')).toBe(true);
+  });
+  it('suara keras membuka mulut (sprite lebar), hening menutup lagi dengan halus', () => {
+    const t = setup(quiet);
+    const m = mic(0.3);
+    t.rt.setMic(m);
+    t.step(800);
+    expect(t.rt.state.mouth).toBe('lebar');
+    expect(visible(t, 'L-m2')).toBe(true);
+    expect(visible(t, 'L-m1')).toBe(false);
+    m.level = 0;
+    t.step(100);
+    expect(t.rt.micState.open).toBeGreaterThan(0); // belum langsung tertutup
+    t.step(1500);
+    expect(t.rt.state.mouth).toBe('tutup');
+    expect(visible(t, 'L-m1')).toBe(true);
+  });
+  it('derau kecil tidak menggerakkan mulut', () => {
+    const t = setup(quiet);
+    t.rt.setMic(mic(0.0012));
+    t.step(1000);
+    expect(t.rt.state.mouth).toBe('tutup');
+    expect(t.rt.micState.open).toBe(0);
+  });
+  it('mulut manual menang atas mikrofon (mikrofon tidak dibaca)', () => {
+    const t = setup((s) => { quiet(s); s.mouth.manual = 'tutup'; });
+    t.rt.setMic(mic(0.5));
+    t.step(800);
+    expect(t.rt.state.mouth).toBe('tutup');
+    expect(t.rt.micState.open).toBe(0);
+  });
+  it('mikrofon dilepas: mulut menutup halus dan runtime boleh tidur', () => {
+    const t = setup(quiet);
+    t.rt.setMic(mic(0.3));
+    t.step(600);
+    t.rt.setMic(null);
+    expect(t.rt.micState.active).toBe(false);
+    t.step(1000);
+    expect(t.rt.state.mouth).toBe('tutup');
+    expect(t.step(500)).toBe(false);
+  });
+  it('mikrofon tidak mengubah layer/rig asli', () => {
+    const t = setup(quiet);
+    t.rt.setMic(mic(0.3));
+    t.step(600);
+    expect(JSON.stringify({ original: t.original, rig })).toBe(t.snapshot);
+  });
+});

@@ -4,9 +4,11 @@
 // Semua keluaran sementara (runtime); layer/rig tersimpan tidak pernah diubah.
 
 import type { Layer } from '../model';
+import { LipSyncProcessor, type LipSyncSettings } from '../audio/lipSync';
 import { clampDelta, type RigState } from '../rig';
 import { BlinkController, type BlinkConfig } from '../tracking/blink';
-import { buildFaceIndex, mapFace, type FaceIndex } from '../tracking/faceRig';
+import { classifyMouth } from '../tracking/expression';
+import { buildFaceIndex, mapFace, mouthPlan, type FaceIndex } from '../tracking/faceRig';
 import { applyRuntime, mapPose, withFaceHierarchy, type LayerInfo, type RuntimePose } from '../tracking/mapper';
 import type { TrackingPipeline } from '../tracking/pipeline';
 import type { TrackingSettings } from '../tracking/settings';
@@ -15,6 +17,7 @@ import {
   EXPRESSION_PROFILE,
   ExpressionBlender,
   FillWeights,
+  MouthFader,
   MouthSelector,
   TrackSmoother,
   animationMapSettings,
@@ -44,6 +47,13 @@ export interface RuntimeStats {
   animRate: number;
   /** langkah simulasi physics per detik (nyata) */
   physicsRate: number;
+}
+
+/** Sumber level mikrofon untuk lip sync (diimplementasikan oleh MicManager; runtime tidak mengenal perangkat). */
+export interface MicLevelSource {
+  readonly active: boolean;
+  /** level RMS sesaat 0..1 */
+  read(): number;
 }
 
 export interface RuntimeDeps {
@@ -114,6 +124,12 @@ export class AvatarRuntime {
   private fillW = new FillWeights();
   private exprBlend = new ExpressionBlender();
   private mouthSel = new MouthSelector(0.08);
+  private mouthFade = new MouthFader();
+  readonly lipSync = new LipSyncProcessor();
+  private mic: MicLevelSource | null = null;
+  private micShape: MouthShape = 'tutup';
+  /** keadaan mikrofon terakhir (untuk indikator level di UI) */
+  micState = { active: false, level: 0, open: 0 };
   private exprLayers: Map<string, Expression>;
   private target: Normalized = { ...NEUTRAL };
   private resolved: { value: Expression; source: ExpressionSource; presetWeight: number } = { value: 'netral', source: 'none', presetWeight: 0 };
@@ -145,6 +161,21 @@ export class AvatarRuntime {
     this.applySettings();
     this.physics.setRig(d.rig.bones);
     this.physics.setParams(physicsParams(d.settings));
+  }
+
+  /** Menyambungkan/melepas sumber mikrofon. Mikrofon tidak pernah dinyalakan di sini (hanya dibaca). */
+  setMic(m: MicLevelSource | null): void {
+    this.mic = m;
+    if (!m) {
+      this.lipSync.reset();
+      this.micShape = 'tutup';
+      this.micState = { active: false, level: 0, open: 0 };
+    }
+    this.wake();
+  }
+  setLipSync(s: LipSyncSettings): void {
+    this.lipSync.setSettings(s);
+    this.wake();
   }
 
   /** Memulai satu kedip sekarang (tombol Pratinjau kedip). */
@@ -244,7 +275,17 @@ export class AvatarRuntime {
     const targetMix = this.resolved.source === 'none' ? 0 : this.resolved.source === 'preset' ? this.resolved.presetWeight : 1;
     this.exprBlend.update(this.resolved.value, targetMix, dt, S.expression.transition);
     const shown: Expression = this.exprBlend.mix > 0.5 ? this.exprBlend.shown : 'netral';
-    const cand = resolveMouth({ manual: S.mouth.manual, trackMouth, faceLive, preset: anim.mouth, expression: shown });
+    // mikrofon: hanya dibaca bila aktif dan mulut tidak dikunci manual; mulut manual dan ekspresi tetap menang
+    const micOn = !!this.mic?.active && S.mouth.manual === 'auto';
+    let micOpen = 0;
+    if (this.mic?.active) {
+      micOpen = this.lipSync.update(micOn ? this.mic.read() : 0, dt);
+      if (!micOn) this.lipSync.reset();
+    } else if (this.lipSync.isMoving()) micOpen = this.lipSync.update(0, dt); // menutup mulut dengan halus setelah dimatikan
+    this.micState = { active: !!this.mic?.active, level: this.lipSync.level, open: micOpen };
+    const micShapeNow = classifyMouth(micOpen, 0, this.micShape);
+    this.micShape = micShapeNow;
+    const cand = resolveMouth({ manual: S.mouth.manual, trackMouth, faceLive, preset: anim.mouth, expression: shown, mic: micShapeNow === 'tutup' ? null : micShapeNow });
     const mouth = this.mouthSel.update(cand, dt, S.mouth.manual !== 'auto');
 
     // 4) pose: tracking + animasi, digabung per kanal
@@ -255,7 +296,7 @@ export class AvatarRuntime {
     const profileScale = this.resolved.source === 'tracking' ? 0 : exprMix;
     const animN = animationNormalized(anim, this.fillW, profile.v, profileScale, this.resolved.source === 'none' ? 0 : exprMix);
     const ts = this.trackSettings;
-    const forceMouth = !ts.parts.mouth && (!faceLive || S.mouth.manual !== 'auto');
+    const forceMouth = (!ts.parts.mouth && (!faceLive || S.mouth.manual !== 'auto')) || micOpen > 0;
 
     // 4a) kedip: dua mekanisme terpisah (otomatis + tracking) dikoordinasikan oleh BlinkController
     const gEyes = ts.sensitivity.global * ts.sensitivity.eyes;
@@ -264,10 +305,13 @@ export class AvatarRuntime {
 
     // 4b) wajah: satu Normalized gabungan -> Face Rig (hierarki lokal kepala); pose bone: tracking + animasi
     const face = combineFace(tn, animN, ts.sensitivity, forceMouth ? { ...ts.parts, mouth: true } : ts.parts, open);
+    if (micOpen > 0) face.mouthOpen = Math.max(face.mouthOpen, micOpen);
     const A = mapPose({ n: tn, expression: shown, mouth, rig: this.rig, layers: this.infos, settings: ts });
     const B = mapPose({ n: animN, expression: shown, mouth, rig: this.rig, layers: this.infos, settings: animationMapSettings(ts) });
     const merged = mergeRuntime({ ...A, layers: {}, mouth }, { ...B, layers: {}, mouth }, this.rig);
-    merged.layers = mapFace({ n: face, expression: shown, mouth, index: this.faceIndex, settings: forceMouth || ts.parts.mouth ? this.faceCfg.on : this.faceCfg.off });
+    const plan = mouthPlan(this.faceIndex.mouths, this.trackSettings.mouthMap, mouth);
+    const mouthFade = this.mouthFade.update(plan.ids, plan.chosen, dt);
+    merged.layers = mapFace({ n: face, expression: shown, mouth, mouthPlan: plan, mouthFade, index: this.faceIndex, settings: forceMouth || ts.parts.mouth ? this.faceCfg.on : this.faceCfg.off });
     for (const [id, e] of this.exprLayers) {
       const o = (merged.layers[id] ??= { dx: 0, dy: 0, sx: 1, sy: 1 });
       o.visible = e === shown;
@@ -293,6 +337,9 @@ export class AvatarRuntime {
       !this.fillW.settled(faceLive, bodyLive) ||
       !this.exprBlend.settled(this.resolved.value, targetMix) ||
       this.mouthSel.current !== cand ||
+      !this.mouthFade.settled(plan.ids, plan.chosen) ||
+      this.lipSync.isMoving() ||
+      !!this.mic?.active ||
       this.blink.isBusy()
     );
   }

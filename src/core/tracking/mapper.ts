@@ -196,6 +196,7 @@ export function applyRuntime(layers: readonly Layer[], rig: RigState, rt: Runtim
       scaleX: l.scaleX * (o?.sx ?? 1),
       scaleY: l.scaleY * (o?.sy ?? 1),
       visible: o?.visible ?? l.visible,
+      opacity: o?.opacity !== undefined ? l.opacity * o.opacity : l.opacity,
     };
   });
 }

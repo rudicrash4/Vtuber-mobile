@@ -94,6 +94,8 @@ export interface Normalized {
   smile: number;
   mouthWidth: number;
   brow: number;
+  /** alis kiri/kanan tidak sama tinggi -1..1 (positif = alis kanan layar lebih tinggi dari kiri) */
+  browTilt: number;
   /** Eye Rig (Fase 6.3). -1 = melebar, 0 = netral, 1 = menyipit */
   eyeSquint: number;
   /** bentuk mata tersenyum 0..1 */
@@ -126,6 +128,7 @@ export const NEUTRAL: Normalized = Object.freeze({
   smile: 0,
   mouthWidth: 0.5,
   brow: 0,
+  browTilt: 0,
   eyeSquint: 0,
   eyeSmile: 0,
   eyeAngle: 0,
@@ -150,7 +153,11 @@ export const EXPRESSION_LABELS: Record<Expression, string> = {
   merona: 'Merona',
 };
 
-export const MOUTH_SHAPES = ['tutup', 'kecil', 'sedang', 'lebar', 'senyum'] as const;
+/** Bentuk mulut. 'a'..'o' adalah slot vokal OPSIONAL: hanya dipakai bila dipilih manual (tidak ada pengenalan fonem). */
+export const MOUTH_SHAPES = ['tutup', 'kecil', 'sedang', 'lebar', 'senyum', 'sedih', 'a', 'i', 'u', 'e', 'o'] as const;
+/** slot utama (selalu ditampilkan di UI) dan slot vokal opsional */
+export const MOUTH_MAIN: readonly MouthShape[] = ['tutup', 'kecil', 'sedang', 'lebar', 'senyum', 'sedih'];
+export const MOUTH_VOWELS: readonly MouthShape[] = ['a', 'i', 'u', 'e', 'o'];
 export type MouthShape = (typeof MOUTH_SHAPES)[number];
 export const MOUTH_LABELS: Record<MouthShape, string> = {
   tutup: 'Tertutup',
@@ -158,6 +165,12 @@ export const MOUTH_LABELS: Record<MouthShape, string> = {
   sedang: 'Sedang',
   lebar: 'Lebar',
   senyum: 'Senyum',
+  sedih: 'Sedih',
+  a: 'Vokal A',
+  i: 'Vokal I',
+  u: 'Vokal U',
+  e: 'Vokal E',
+  o: 'Vokal O',
 };
 
 export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
