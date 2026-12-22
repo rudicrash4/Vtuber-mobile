@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://rudicrash4.github.io/Vtuber-mobile/sitemap.xml
