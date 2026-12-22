@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.5] — Mulut multi-tekstur, lip sync mikrofon, Hair Rig, pupil/alis, .vtmodel v2
+
+Rincian: `docs/FASE-6.4.md`, `docs/VTMODEL.md`.
+
+- Mouth Multi-Texture: slot Sedih dan vokal A/I/U/E/O opsional, fallback ke bentuk terdekat, crossfade tanpa berkedip.
+- Lip sync mikrofon lokal (level suara saja): tombol aktif/mati, level langsung, tes, sensitivitas, ambang derau, respons; izin hanya saat diaktifkan; sumber dilepas saat dimatikan/keluar/latar belakang. Adapter `AudioInputSource` + `core/audio`.
+- Hair Rig: kekuatan per kelompok rambut, ikatan otomatis rambut tak terikat ke bone sekelompok/kepala.
+- Pupil: pegas teredam kritis + gerakan mikro; slider tanggap dan mikro.
+- Alis: kiri/kanan mandiri (browTilt), opsi mandiri.
+- `.vtmodel` versi 2: `config.json` (rig, mulut, ekspresi, physics rambut, lip sync) dengan sanitasi dan migrasi; paket v1 tetap dapat diimpor.
+- Uji: unit baru (mulut, lipSync, mic, pupil, physics, vtmodel config), e2e `e2e/mic.mjs`, `e2e/vtmodel.mjs` diperluas.
+- Batasan: belum diuji di Android fisik; vokal hanya manual; bukan deformasi mesh.
+
 ## [0.6.4] — Stabilisasi tracking, Eye/Head Rig, kedip, dan model .vtmodel
 
 Rincian penyebab dan parameter: `docs/FASE-6.3-RIG.md`; format paket: `docs/VTMODEL.md`.

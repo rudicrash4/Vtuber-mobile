@@ -4,6 +4,10 @@ import type { IconName } from '../icons';
 import type { AppContext } from '../context';
 import type { Model } from '../core/models';
 import { canCreateModel, canDeleteModel } from '../core/models';
+import { applyConfig, extractConfig } from '../core/vtmodel/config';
+import { loadLipSync, saveLipSync } from '../storage/lipSyncStore';
+import { loadAnimSettings, saveAnimSettings } from '../storage/animationStore';
+import { loadSettings, saveSettings } from '../storage/trackingStore';
 import { FILE_EXTENSION, MIME, VtModelError, buildPackage, parsePackage } from '../core/vtmodel/format';
 import { webFiles } from '../platform/web/files';
 import { inflateRaw } from '../platform/web/inflate';
@@ -56,6 +60,8 @@ export function modelBar(o: ModelBarOptions): HTMLElement {
     try {
       await o.beforeChange();
       const src = await ctx.store.collectModel(active.id);
+      // konfigurasi karakter saat ini: rig wajah/kepala, pemetaan mulut, ekspresi, physics rambut, lip sync
+      src.config = extractConfig(await loadSettings(ctx.store), await loadAnimSettings(ctx.store, projectId), await loadLipSync(ctx.store));
       const res = buildPackage(src, APP_VERSION);
       await webFiles.saveFile(res.fileName, res.bytes, MIME);
       const mb = (res.bytes.length / 1048576).toFixed(1);
@@ -74,7 +80,22 @@ export function modelBar(o: ModelBarOptions): HTMLElement {
       const parsed = await parsePackage(new Uint8Array(await file.arrayBuffer()), inflateRaw);
       await o.beforeChange();
       const model = await ctx.store.importModel(projectId, parsed);
-      o.onInfo?.(`Model "${model.name}" diimpor: ${parsed.layers.length} layer, ${parsed.rig.bones.length} bone.`);
+      let applied = '';
+      if (parsed.config) {
+        // model sudah tersimpan; konfigurasi baru menimpa pengaturan rig saat ini hanya bila pengguna setuju
+        if (window.confirm('Model ini membawa pengaturan karakter (Eye/Head Rig, mulut, rambut, lip sync). Terapkan ke pengaturan saat ini? Pengaturan kamera dan kalibrasi tidak diubah.')) {
+          try {
+            const next = applyConfig(parsed.config, await loadSettings(ctx.store), await loadAnimSettings(ctx.store, projectId));
+            await saveSettings(ctx.store, next.tracking);
+            await saveAnimSettings(ctx.store, projectId, next.animation);
+            await saveLipSync(ctx.store, next.lipSync);
+            applied = ' Pengaturan karakter diterapkan.';
+          } catch {
+            applied = ' Model terimpor, tetapi pengaturan karakter gagal diterapkan.';
+          }
+        } else applied = ' Pengaturan karakter tidak diterapkan.';
+      }
+      o.onInfo?.(`Model "${model.name}" diimpor: ${parsed.layers.length} layer, ${parsed.rig.bones.length} bone.${applied}`);
       ctx.reload();
     } catch (err) {
       o.onError(err instanceof Error ? `Impor gagal: ${err.message} Proyek Anda tidak diubah.` : 'Impor gagal. Proyek Anda tidak diubah.');

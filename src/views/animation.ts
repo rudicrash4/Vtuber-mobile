@@ -15,7 +15,7 @@ import { loadSheet, releaseSheets } from '../sheet';
 import { newCustomClip, MAX_CUSTOM, MAX_WAVES } from '../core/animation/clips';
 import { AnimationEngine } from '../core/animation/engine';
 import { hasExpressionSprite } from '../core/animation/blend';
-import { eligibleBones, isBoneEnabled } from '../core/animation/physics';
+import { HAIR_GROUPS, HAIR_GROUP_LABELS, eligibleBones, isBoneEnabled } from '../core/animation/physics';
 import { AvatarRuntime, physicsParams } from '../core/animation/runtime';
 import { FrameScheduler } from '../core/animation/scheduler';
 import { browserSchedEnv, browserEngineEnv } from '../platform/web/env';
@@ -28,8 +28,12 @@ import { TrackingEngine } from '../core/tracking/engine';
 import { appDetectors } from '../platform/web/detectors';
 import type { LayerInfo } from '../core/tracking/mapper';
 import { TrackingPipeline } from '../core/tracking/pipeline';
+import { MicManager } from '../core/audio/mic';
+import { WebMicSource } from '../platform/web/microphone';
+import { loadLipSync, saveLipSync } from '../storage/lipSyncStore';
 import { loadCalibration, loadSettings } from '../storage/trackingStore';
-import { EXPRESSIONS, EXPRESSION_LABELS, MOUTH_LABELS, MOUTH_SHAPES, type Expression, type MouthShape } from '../core/tracking/types';
+import { createMicPanel } from './micPanel';
+import { EXPRESSIONS, EXPRESSION_LABELS, MOUTH_LABELS, MOUTH_MAIN, MOUTH_VOWELS, type Expression, type MouthShape } from '../core/tracking/types';
 import { Viewport } from '../core/viewport';
 import { createWorkspace } from '../workspace';
 import { check, pct, sec, seg, selectField, slider, statRow } from './controls';
@@ -83,6 +87,7 @@ export const animationView: View = async (ctx) => {
   let settings: AnimSettings = await loadAnimSettings(ctx.store, projectId);
   let customClips: Clip[] = await loadPresets(ctx.store);
   const trackSettings = await loadSettings(ctx.store);
+  let lipSync = await loadLipSync(ctx.store);
   const calibration = await loadCalibration(ctx.store);
   const pipeline = new TrackingPipeline(trackSettings, calibration);
 
@@ -148,6 +153,27 @@ export const animationView: View = async (ctx) => {
   });
   const sched = new FrameScheduler(browserSchedEnv(), (dt, now) => runtime.tick(dt, now), ANIM_PROFILES[settings.profile].targetFps, () => runtime.resync());
   runtime.wake = () => sched.wake();
+  // mikrofon: tidak pernah menyala sendiri; dilepas saat halaman ditutup atau aplikasi pindah ke latar belakang
+  const mic = new MicManager(new WebMicSource());
+  runtime.setMic(mic);
+  runtime.setLipSync(lipSync);
+  mic.onChange(() => runtime.wake());
+  let lipTimer: number | undefined;
+  const micPanel = createMicPanel({
+    mic,
+    settings: lipSync,
+    onSettings: (v) => {
+      lipSync = v;
+      runtime.setLipSync(v);
+      window.clearTimeout(lipTimer);
+      lipTimer = window.setTimeout(() => void saveLipSync(ctx.store, lipSync).catch(() => say('Gagal menyimpan pengaturan lip sync.', 'err')), 400);
+    },
+    read: () => runtime.micState,
+    manualLocked: () => settings.mouth.manual !== 'auto',
+  });
+  const releaseMic = () => { if (document.hidden) mic.stop(); };
+  document.addEventListener('visibilitychange', releaseMic);
+  window.addEventListener('pagehide', () => mic.stop());
   track.onFrame(() => runtime.wake());
 
   // ---------- simpan otomatis (jarang; bukan setiap frame) ----------
@@ -374,14 +400,18 @@ export const animationView: View = async (ctx) => {
     const mouthLayers = infos.filter((i) => i.category === 'mouth');
     put(mouthScroll, 
       panelTitle('Bentuk mulut'),
-      seg('Bentuk mulut', [{ value: 'auto' as MouthShape | 'auto', text: 'Otomatis' }, ...MOUTH_SHAPES.map((m) => ({ value: m as MouthShape | 'auto', text: MOUTH_LABELS[m] }))], settings.mouth.manual, (v) => update((d) => { d.mouth.manual = v; }, true)),
-      h('p', { class: 'hint' }, settings.mouth.manual === 'auto' ? 'Otomatis: dari tracking, lalu preset. Bentuk berganti dengan jeda singkat agar tidak berkedip.' : 'Terkunci: bentuk ini dipakai terus.'),
+      seg('Bentuk mulut', [{ value: 'auto' as MouthShape | 'auto', text: 'Otomatis' }, ...MOUTH_MAIN.map((m) => ({ value: m as MouthShape | 'auto', text: MOUTH_LABELS[m] }))], settings.mouth.manual, (v) => update((d) => { d.mouth.manual = v; }, true)),
+      h('details', { class: 'vowel-slots', open: MOUTH_VOWELS.includes(settings.mouth.manual as MouthShape) },
+        h('summary', {}, 'Bentuk vokal (opsional)'),
+        seg('Bentuk vokal', MOUTH_VOWELS.map((m) => ({ value: m as MouthShape | 'auto', text: MOUTH_LABELS[m] })), settings.mouth.manual, (v) => update((d) => { d.mouth.manual = v; }, true)),
+        h('p', { class: 'hint' }, 'Slot A/I/U/E/O hanya dipakai bila dipilih manual; aplikasi tidak mengenali fonem. Tanpa sprite vokal, bentuk terdekat dipakai.')),
+      h('p', { class: 'hint' }, settings.mouth.manual === 'auto' ? 'Otomatis: dari tracking, mikrofon, lalu preset. Bentuk berganti dengan jeda singkat dan memudar halus agar tidak berkedip.' : 'Terkunci: bentuk ini dipakai terus (mikrofon tidak dipakai).'),
       mouthLayers.length === 0
         ? h('div', { class: 'card warn', role: 'status' }, h('p', {}, 'Belum ada sprite mulut. Beri kategori Mulut pada bagian di Sprite Editor.'))
         : mouthLayers.length < 2
-          ? h('div', { class: 'card warn', role: 'status' }, h('p', {}, 'Hanya ada satu sprite mulut, jadi bentuknya diperkirakan dengan skala. Untuk bentuk berbeda, tambahkan sprite bernama tutup, kecil, sedang, lebar, atau senyum.'))
+          ? h('div', { class: 'card warn', role: 'status' }, h('p', {}, 'Hanya ada satu sprite mulut, jadi bentuknya diperkirakan dengan skala. Untuk bentuk berbeda, tambahkan sprite bernama tutup, kecil, sedang, lebar, senyum, atau sedih.'))
           : h('p', { class: 'hint' }, `${mouthLayers.length} sprite mulut terdeteksi. Pemetaan nama ke bentuk diatur di Lacak > Atur.`),
-      h('p', { class: 'hint' }, 'Tidak ada lip-sync audio pada fase ini.'),
+      micPanel.el,
     );
   }
 
@@ -402,9 +432,15 @@ export const animationView: View = async (ctx) => {
           : null,
       slider('Intensitas', P.intensity, 0, 1.5, 0.05, (v) => update((d) => { d.physics.intensity = v; }), pct),
       slider('Kekakuan (stiffness)', P.stiffness, 0, 1, 0.05, (v) => update((d) => { d.physics.stiffness = v; }), pct),
-      slider('Peredam (damping)', P.damping, 0, 1, 0.05, (v) => update((d) => { d.physics.damping = v; }), pct),
+      slider('Peredam (kurang = lebih memantul)', P.damping, 0, 1, 0.05, (v) => update((d) => { d.physics.damping = v; }), pct),
       slider('Gravitasi', P.gravity, 0, 1, 0.05, (v) => update((d) => { d.physics.gravity = v; }), pct),
       slider('Inersia', P.inertia, 0, 2, 0.05, (v) => update((d) => { d.physics.inertia = v; }), pct),
+      eligible.some((b) => b.role === 'hair')
+        ? h('details', { class: 'vowel-slots' },
+            h('summary', {}, 'Kekuatan per kelompok rambut'),
+            h('p', { class: 'hint' }, 'Kelompok ditentukan dari nama bone: "depan/poni", "samping", "belakang/kuncir/ekor". Bone rambut lain masuk "Lainnya".'),
+            ...HAIR_GROUPS.map((g) => slider(HAIR_GROUP_LABELS[g], P.groups[g], 0, 2, 0.05, (v) => update((d) => { d.physics.groups[g] = v; }), pct)))
+        : null,
       eligible.length ? panelTitle('Bone yang disimulasikan') : null,
       ...eligible.map((b) => {
         const profOk = ANIM_PROFILES[settings.profile].physicsRoles.includes(b.role);
@@ -480,6 +516,7 @@ export const animationView: View = async (ctx) => {
     );
   }
   function onFrameUi() {
+    micPanel.tick(performance.now());
     const now = performance.now();
     if (now - lastUi < 200) return;
     lastUi = now;
@@ -537,6 +574,10 @@ export const animationView: View = async (ctx) => {
 
   // ---------- pembersihan: tidak ada scheduler, timer, listener, atau kamera yang tertinggal ----------
   ctx.onLeave(() => {
+    document.removeEventListener('visibilitychange', releaseMic);
+    window.clearTimeout(lipTimer);
+    void saveLipSync(ctx.store, lipSync).catch(() => {});
+    micPanel.dispose();
     window.clearInterval(perfTimer);
     track.dispose();
     sched.dispose();

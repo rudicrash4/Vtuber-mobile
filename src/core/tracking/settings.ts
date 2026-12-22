@@ -69,6 +69,10 @@ export interface RigSettings {
     blinkOpen: number;
     /** porsi ruang gerak bebas pupil di dalam mata 0.2..1 */
     pupilRange: number;
+    /** kecepatan tanggap pupil 0.1..1 (1 = cepat) */
+    gazeResponse: number;
+    /** gerakan mikro alami pupil 0..1 (0 = mati) */
+    gazeMicro: number;
     pupil: {
       /** kedua pupil memakai ukuran yang sama */
       sync: boolean;
@@ -84,14 +88,16 @@ export interface RigSettings {
   brows: {
     /** porsi gerak alis 0.2..1 */
     range: number;
+    /** alis kiri dan kanan layar bergerak mandiri (tracking selisih alis) */
+    independent: boolean;
   };
 }
 
 export function defaultRigSettings(): RigSettings {
   return {
     head: { yawMax: 14, pitchMax: 8, rollMax: 12, deform: 0.6, move: 0.2 },
-    eyes: { trackingBlink: true, blinkClose: 0.35, blinkOpen: 0.6, pupilRange: 0.6, pupil: { sync: true, size: 0, sizeR: 0, min: 0.7, max: 1.35 } },
-    brows: { range: 0.8 },
+    eyes: { trackingBlink: true, blinkClose: 0.35, blinkOpen: 0.6, pupilRange: 0.6, gazeResponse: 0.6, gazeMicro: 0.35, pupil: { sync: true, size: 0, sizeR: 0, min: 0.7, max: 1.35 } },
+    brows: { range: 0.8, independent: true },
   };
 }
 
@@ -206,6 +212,8 @@ export function sanitizeRig(raw: unknown): RigSettings {
       blinkClose: close,
       blinkOpen: Math.min(open, 0.95),
       pupilRange: num(ey.pupilRange, 0.2, 1, d.eyes.pupilRange),
+      gazeResponse: num(ey.gazeResponse, 0.1, 1, d.eyes.gazeResponse),
+      gazeMicro: num(ey.gazeMicro, 0, 1, d.eyes.gazeMicro),
       pupil: {
         sync: typeof pu.sync === 'boolean' ? pu.sync : d.eyes.pupil.sync,
         size: num(pu.size, -1, 1, 0),
@@ -214,7 +222,7 @@ export function sanitizeRig(raw: unknown): RigSettings {
         max: Math.max(num(pu.max, 1, 2, d.eyes.pupil.max), 1),
       },
     },
-    brows: { range: num(br.range, 0.2, 1, d.brows.range) },
+    brows: { range: num(br.range, 0.2, 1, d.brows.range), independent: typeof br.independent === 'boolean' ? br.independent : d.brows.independent },
   };
 }
 

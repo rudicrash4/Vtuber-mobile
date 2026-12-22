@@ -87,7 +87,7 @@ describe('prioritas ekspresi dan mulut', () => {
     expect(resolveMouth({ ...m, manual: 'kecil' })).toBe('kecil');
     expect(resolveMouth(m)).toBe('lebar');
     expect(resolveMouth({ ...m, faceLive: false })).toBe('senyum');
-    expect(resolveMouth({ ...m, faceLive: false, preset: null })).toBe('kecil'); // profil sedih
+    expect(resolveMouth({ ...m, faceLive: false, preset: null })).toBe('sedih'); // profil sedih (slot Sedih; cadangan ke tutup/kecil bila sprite belum ada)
     expect(resolveMouth({ ...m, faceLive: false, preset: null, expression: 'netral' })).toBe('tutup');
     expect(resolveMouth({ ...m, trackMouth: 'tutup', expression: 'senang' })).toBe('senyum');
   });

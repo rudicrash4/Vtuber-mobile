@@ -9,15 +9,18 @@
 //   parts.json      bagian (kotak pada sprite sheet) dari sprite sheet yang dipakai model
 //   assets.json     metadata sprite sheet dan berkas teksturnya
 //   textures/*      byte gambar asli (tidak di-flatten, tidak di-encode ulang)
-// Tidak disimpan: riwayat editor, pengaturan workspace, data/kalibrasi tracking, dan pengaturan animasi.
+//   config.json     (v2, opsional) rig wajah/kepala/mata/alis, pemetaan mulut, ekspresi, physics rambut, lip sync (config.ts)
+// Tidak disimpan: riwayat editor, pengaturan workspace, data/kalibrasi tracking, kamera, dan profil performa.
 
 import type { Assembly, Layer, LayerGroup, Part, PartSource } from '../model';
 import { MAX_BONES, validateRig, type Binding, type Bone, type BoneRole, BONE_ROLES } from '../rig';
 import { MAX_NAME_LENGTH, MAX_PARTS_PER_ASSET, type SpriteAsset } from '../project';
+import { sanitizeModelConfig, type ModelConfig } from './config';
 import { crc32, isSafePath, unzip, zipStore, type Inflate, type ZipFile } from './zip';
 
 export const FORMAT_ID = 'vtmodel';
-export const FORMAT_VERSION = 1;
+/** versi 2 (Fase 6.4) menambah config.json; paket versi 1 tetap dapat diimpor (tanpa konfigurasi). */
+export const FORMAT_VERSION = 2;
 export const FILE_EXTENSION = '.vtmodel';
 export const MIME = 'application/octet-stream';
 
@@ -51,6 +54,8 @@ export interface ModelSource {
   parts: Part[];
   assembly: Pick<Assembly, 'layers' | 'groups'>;
   rig: { template: string | null; bones: Bone[]; bindings: Binding[] } | null;
+  /** konfigurasi rig/mulut/rambut/lip sync (versi 2); opsional */
+  config?: ModelConfig | null;
 }
 
 export interface Manifest {
@@ -84,6 +89,8 @@ export interface ParsedModel {
   layers: Layer[];
   groups: LayerGroup[];
   rig: { template: string | null; bones: Bone[]; bindings: Binding[] };
+  /** null bila paket versi 1 atau tanpa konfigurasi */
+  config: ModelConfig | null;
 }
 
 export interface BuildResult {
@@ -192,6 +199,7 @@ export function buildPackage(src: ModelSource, appVersion: string, now = Date.no
     { path: 'rig.json', data: json({ template: rig.template, bones: rig.bones, bindings: rig.bindings }) },
     { path: 'parts.json', data: json({ parts: src.parts.map(({ projectId: _p, ...rest }) => (void _p, rest)) }) },
     { path: 'assets.json', data: json({ assets: assetsDoc }) },
+    ...(src.config ? [{ path: 'config.json', data: json(src.config) }] : []),
   ];
   const all = [...docs, ...files];
   const manifest: Manifest = {
@@ -212,9 +220,11 @@ export function buildPackage(src: ModelSource, appVersion: string, now = Date.no
 // ---------- membaca paket ----------
 
 type Docs = Record<string, unknown>;
-/** Migrasi dokumen dari versi v ke v+1. Kosong untuk saat ini (format v1 adalah versi pertama). */
+/** Migrasi dokumen dari versi v ke v+1. v1 -> v2: config.json baru dan opsional, jadi dokumen v1 sah apa adanya. */
 export type Migration = (docs: Docs) => Docs;
-export const MIGRATIONS: Record<number, Migration> = {};
+export const MIGRATIONS: Record<number, Migration> = {
+  1: (docs) => ({ ...docs, config: undefined }),
+};
 
 export function migrateDocs(docs: Docs, from: number, migrations: Record<number, Migration> = MIGRATIONS, target = FORMAT_VERSION): Docs {
   let cur = docs;
@@ -338,7 +348,7 @@ export async function parsePackage(bytes: Uint8Array, inflate?: Inflate): Promis
     throw new VtModelError(e instanceof Error ? e.message : 'Arsip tidak dapat dibaca.');
   }
   const files = new Map(entries.map((e) => [e.path, e.data]));
-  const allowed = /^(manifest|model|assembly|rig|parts|assets)\.json$|^textures\/[A-Za-z0-9_-]{1,40}\.(png|jpg|webp)$/;
+  const allowed = /^(manifest|model|assembly|rig|parts|assets|config)\.json$|^textures\/[A-Za-z0-9_-]{1,40}\.(png|jpg|webp)$/;
   for (const p of files.keys()) if (!allowed.test(p)) fail(`Berkas tak dikenal dalam paket: ${p.slice(0, 60)}.`);
 
   const manifest = parseManifest(parseJson(files, 'manifest.json'));
@@ -353,6 +363,7 @@ export async function parsePackage(bytes: Uint8Array, inflate?: Inflate): Promis
 
   let docs: Docs = {};
   for (const p of ['model', 'assembly', 'rig', 'parts', 'assets']) docs[p] = parseJson(files, `${p}.json`);
+  if (manifest.formatVersion >= 2 && files.has('config.json')) docs.config = parseJson(files, 'config.json');
   docs = migrateDocs(docs, manifest.formatVersion);
 
   const model = docs.model;
@@ -457,6 +468,7 @@ export async function parsePackage(bytes: Uint8Array, inflate?: Inflate): Promis
   const tpl = (rigDoc as Docs).template;
   if (tpl !== null && tpl !== undefined && typeof tpl !== 'string') fail('Data rusak: template rig tidak valid.');
 
-  return { manifest, name, assets, parts, layers, groups, rig: { template: typeof tpl === 'string' ? tpl.slice(0, 80) : null, bones, bindings } };
+  const config = docs.config === undefined ? null : sanitizeModelConfig(docs.config, layerIds, new Set(bones.map((b) => b.id)));
+  return { manifest, name, assets, parts, layers, groups, rig: { template: typeof tpl === 'string' ? tpl.slice(0, 80) : null, bones, bindings }, config };
 }
 

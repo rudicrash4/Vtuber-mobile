@@ -96,3 +96,22 @@ export interface RuntimeCapabilities {
   storagePersisted(): Promise<boolean | null>;
   requestPersistentStorage(): Promise<boolean | null>;
 }
+
+// ---------- Mikrofon (hanya level suara; tidak ada perekaman) ----------
+/** Aliran level suara. Di web: AnalyserNode di atas MediaStream mikrofon. Tidak menyimpan/merekam audio apa pun. */
+export interface AudioLevelStream {
+  /** level RMS sesaat 0..1 (amplitudo penuh = 1) */
+  level(): number;
+  /** dipanggil bila sumber berhenti dari luar (dicabut, izin dicabut) */
+  onEnded(fn: () => void): void;
+  /** melepas mikrofon sepenuhnya (menghentikan track, menutup konteks audio). Idempoten. */
+  close(): void;
+}
+
+/** Sumber mikrofon. `open` HARUS melempar MicError (bukan galat mentah platform) dan hanya dipanggil dari tindakan pengguna. */
+export interface AudioInputSource {
+  readonly supported: boolean;
+  readonly secure: boolean;
+  open(): Promise<AudioLevelStream>;
+  queryPermission(): Promise<PermissionState>;
+}

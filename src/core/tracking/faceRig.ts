@@ -33,6 +33,8 @@ export interface LayerOverride {
   /** rotasi tambahan (radian) di sekitar pivot layer */
   rot?: number;
   visible?: boolean;
+  /** pengali opasitas layer 0..1 (dipakai crossfade bentuk mulut) */
+  opacity?: number;
 }
 
 export type Side = 'L' | 'R' | 'both';
@@ -46,6 +48,13 @@ const MOUTH_WORDS: Record<MouthShape, RegExp> = {
   sedang: /sedang|medium|mid/i,
   lebar: /lebar|wide|besar|large|open|buka/i,
   senyum: /senyum|smile|happy/i,
+  sedih: /sedih|sad|frown|cemberut/i,
+  // slot vokal opsional: nama berakhir dengan huruf vokal tunggal ("Mulut A", "mouth_i")
+  a: /(?:^|[\s_.\-:/])a$/i,
+  i: /(?:^|[\s_.\-:/])i$/i,
+  u: /(?:^|[\s_.\-:/])u$/i,
+  e: /(?:^|[\s_.\-:/])e$/i,
+  o: /(?:^|[\s_.\-:/])o$/i,
 };
 
 /**
@@ -94,15 +103,36 @@ export function resolveMouthMap(mouthLayers: readonly LayerInfo[], manual: Parti
   return map;
 }
 
-const ORDER: MouthShape[] = ['tutup', 'kecil', 'sedang', 'lebar'];
-function nearestMapped(shape: MouthShape, map: Partial<Record<MouthShape, string>>): string | undefined {
-  if (map[shape]) return map[shape];
-  const base = shape === 'senyum' ? 'kecil' : shape;
-  const i = ORDER.indexOf(base);
-  for (let d = 1; d < ORDER.length; d++) {
-    for (const j of [i - d, i + d]) if (j >= 0 && j < ORDER.length && map[ORDER[j]]) return map[ORDER[j]];
-  }
-  return map.senyum;
+/** Urutan cadangan per bentuk: bentuk yang belum punya sprite memakai bentuk terdekat yang tersedia. */
+export const MOUTH_FALLBACK: Record<MouthShape, readonly MouthShape[]> = {
+  tutup: ['tutup', 'kecil'],
+  kecil: ['kecil', 'tutup', 'sedang'],
+  sedang: ['sedang', 'kecil', 'lebar'],
+  lebar: ['lebar', 'sedang', 'kecil'],
+  senyum: ['senyum', 'kecil', 'tutup', 'sedang'],
+  sedih: ['sedih', 'tutup', 'kecil'],
+  a: ['a', 'lebar', 'sedang', 'kecil'],
+  i: ['i', 'kecil', 'sedang'],
+  u: ['u', 'kecil', 'tutup'],
+  e: ['e', 'sedang', 'kecil'],
+  o: ['o', 'sedang', 'kecil'],
+};
+
+const LAST_RESORT: readonly MouthShape[] = ['sedang', 'kecil', 'lebar', 'tutup', 'senyum', 'sedih', 'a', 'i', 'u', 'e', 'o'];
+
+/** Layer mulut untuk sebuah bentuk, dengan cadangan; tidak mewajibkan semua slot terisi. */
+export function nearestMapped(shape: MouthShape, map: Partial<Record<MouthShape, string>>): string | undefined {
+  for (const s of MOUTH_FALLBACK[shape]) if (map[s]) return map[s];
+  for (const s of LAST_RESORT) if (map[s]) return map[s]; // terakhir: sprite terdekat dari yang ada
+  return undefined;
+}
+
+/** Rencana mulut: id layer yang dikelola slot (>=2 sprite) dan yang dipilih untuk bentuk saat ini. */
+export function mouthPlan(mouths: readonly LayerInfo[], manual: Partial<Record<MouthShape, string>>, shape: MouthShape): { ids: string[]; chosen?: string } {
+  const map = resolveMouthMap(mouths, manual);
+  const ids = [...new Set(Object.values(map) as string[])];
+  if (ids.length < 2) return { ids: [] };
+  return { ids, chosen: nearestMapped(shape, map) };
 }
 
 /**
@@ -197,6 +227,10 @@ export interface FaceInput {
   n: Normalized;
   expression: Expression;
   mouth: MouthShape;
+  /** bobot crossfade per layer mulut (dari MouthFader); tanpa ini: tampil/sembunyi langsung */
+  mouthFade?: ReadonlyMap<string, number>;
+  /** rencana mulut yang sudah dihitung pemanggil (menghindari hitung ulang per frame) */
+  mouthPlan?: { ids: string[]; chosen?: string };
   index: FaceIndex;
   settings: TrackingSettings;
 }
@@ -313,6 +347,9 @@ export function mapFace(input: FaceInput, out: Record<string, LayerOverride> = {
       shift(b.id, PARALLAX.eyebrows.x, PARALLAX.eyebrows.y);
       const o = ov(b.id);
       o.dy += dy;
+      // alis kiri/kanan bergerak mandiri: tilt positif mengangkat alis kanan layar dan menurunkan kiri
+      const bs2 = I.browSide.get(b.id) ?? 'both';
+      if (R.brows.independent && on.brows && bs2 !== 'both') o.dy += (bs2 === 'R' ? -1 : 1) * clamp(n.browTilt, -1, 1) * ref * 0.5 * R.brows.range;
       const sign = sideSign(I.browSide.get(b.id) ?? 'both');
       if (bRot) o.rot = (o.rot ?? 0) + sign * bRot;
       if (on.head) o.sx *= sxFor(I.browSide.get(b.id) ?? 'both');
@@ -322,13 +359,15 @@ export function mapFace(input: FaceInput, out: Record<string, LayerOverride> = {
   // ---- mulut ----
   for (const m of I.mouths) shift(m.id, PARALLAX.mouth.x, PARALLAX.mouth.y);
   if (I.mouths.length) {
-    const map = resolveMouthMap(I.mouths, S.mouthMap);
-    const mapped = Object.keys(map).length;
+    const plan = input.mouthPlan ?? mouthPlan(I.mouths, S.mouthMap, input.mouth);
     if (on.mouth) {
-      if (mapped >= 2) {
-        const chosen = nearestMapped(input.mouth, map);
-        const mappedIds = new Set(Object.values(map));
-        for (const m of I.mouths) if (mappedIds.has(m.id)) ov(m.id).visible = m.id === chosen;
+      if (plan.ids.length >= 2) {
+        for (const id of plan.ids) {
+          const o = ov(id);
+          const w = input.mouthFade ? input.mouthFade.get(id) ?? (id === plan.chosen ? 1 : 0) : id === plan.chosen ? 1 : 0;
+          o.visible = w > 0.01;
+          if (w < 0.99) o.opacity = w;
+        }
       } else {
         // satu sprite mulut: bentuk diperkirakan dengan skala (bukan sprite berbeda)
         const open = clamp(n.mouthOpen * gMouth, 0, 1);

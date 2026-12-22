@@ -151,3 +151,73 @@ describe('Physics: batas, stabilitas, dan rest pose', () => {
     expect(sim.isMoving()).toBe(true);
   });
 });
+
+describe('Hair Rig: kelompok dan stabilitas', () => {
+  const front = hair('rambut-depan', 'head');
+  const back = hair('kuncir-belakang', 'head');
+  const side = hair('samping-kiri', 'head');
+  const other = hair('helai', 'head');
+  const named = (b: Bone, name: string): Bone => ({ ...b, name });
+  it('kelompok ditentukan dari nama bone rambut; non-rambut selalu "lain"', async () => {
+    const { hairGroupOf } = await import('./physics');
+    expect(hairGroupOf(named(front, 'Poni depan'))).toBe('depan');
+    expect(hairGroupOf(named(side, 'Rambut samping kiri'))).toBe('samping');
+    expect(hairGroupOf(named(back, 'Ekor kuda'))).toBe('belakang');
+    expect(hairGroupOf(named(other, 'helai 3'))).toBe('lain');
+    expect(hairGroupOf({ name: 'depan', role: 'accessory' })).toBe('lain');
+  });
+  it('kekuatan kelompok menskalakan hanya kelompoknya; 0 mematikan gerak kelompok itu', () => {
+    const bones = rig([named(front, 'rambut depan'), named(back, 'rambut belakang')]);
+    const run = (groups: Record<string, number>) => {
+      const sim = new PhysicsSim();
+      sim.setRig(bones);
+      sim.setParams(P({ groups: { depan: 1, samping: 1, belakang: 1, lain: 1, ...groups } }));
+      let a = 0, b = 0;
+      for (let i = 0; i < 20; i++) sim.step(1 / 60, {}, {});
+      for (let t = 0; t < 1; t += 1 / 60) {
+        const o = sim.step(1 / 60, {}, { head: { dx: t < 0.1 ? 40 * (t / 0.1) : 40, dy: 0 } });
+        a = Math.max(a, Math.abs(o['rambut-depan'] ?? 0));
+        b = Math.max(b, Math.abs(o['kuncir-belakang'] ?? o['rambut-belakang'] ?? 0));
+      }
+      return { a, b };
+    };
+    const base = run({});
+    const half = run({ depan: 0.5 });
+    const off = run({ belakang: 0 });
+    expect(base.a).toBeGreaterThan(0.01);
+    expect(half.a).toBeCloseTo(base.a * 0.5, 3);
+    expect(half.b).toBeCloseTo(base.b, 6);
+    expect(off.b).toBe(0);
+    expect(off.a).toBeCloseTo(base.a, 6);
+  });
+  it('karakter diam: tidak ada gerak sama sekali (tepat 0), dan simulasi boleh tidur', () => {
+    const sim = new PhysicsSim();
+    sim.setRig(rig([hair('h1', 'head')]));
+    sim.setParams(P({ gravity: 0 }));
+    let mx = 0;
+    for (let i = 0; i < 600; i++) mx = Math.max(mx, Math.abs(sim.step(1 / 60, {}, {}).h1 ?? 0));
+    expect(mx).toBe(0);
+    expect(sim.isMoving()).toBe(false);
+  });
+  it('derau pengukuran kecil (±0,5 px, rotasi 0,002 rad) hanya menghasilkan gerak di bawah 0,4 derajat', () => {
+    for (const hz of [30, 60]) {
+      const sim = new PhysicsSim();
+      sim.setRig(rig([hair('h1', 'head')]));
+      sim.setParams(P({ gravity: 0 }));
+      let s = 99;
+      const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296) - 0.5;
+      let mx = 0;
+      for (let i = 0; i < hz * 6; i++) {
+        const v = sim.step(1 / hz, { head: rnd() * 0.004 }, { head: { dx: rnd(), dy: rnd() } }).h1 ?? 0;
+        if (i > hz) mx = Math.max(mx, Math.abs(v));
+      }
+      expect(mx).toBeLessThan(0.4 * DEG);
+    }
+  });
+  it('tanpa bone rambut dengan grup diatur: tidak error', () => {
+    const sim = new PhysicsSim();
+    sim.setRig(body);
+    sim.setParams(P({ groups: { depan: 2, samping: 0, belakang: 1, lain: 1 } }));
+    expect(sim.step(1 / 60, {}, {})).toEqual({});
+  });
+});

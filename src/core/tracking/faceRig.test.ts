@@ -226,3 +226,54 @@ describe('Expression Rig: beberapa parameter sekaligus', () => {
     expect(f.brow).toBe(1);
   });
 });
+
+describe('Hair Rig: ikatan otomatis rambut (runtime)', () => {
+  const hairInfo = (id: string, cat: string): LayerInfo => ({ id, category: cat, name: id, x: 0, y: 40, w: 100, h: 60 });
+  const rg: RigState = { bones: [...rig().bones, bone('h-front', 'hair', 'head'), bone('h-back', 'hair', 'head')].map((b) => (b.id === 'h-front' ? { ...b, name: 'poni depan' } : b.id === 'h-back' ? { ...b, name: 'kuncir belakang' } : b)), bindings: [] };
+  it('rambut tak terikat mengikuti bone rambut sekelompok; tanpa bone rambut mengikuti kepala', () => {
+    const f = withFaceHierarchy(rg, [hairInfo('Hf', 'hair_front'), hairInfo('Hb', 'hair_back'), hairInfo('Hs', 'hair_side')]);
+    const to = (id: string) => f.bindings.find((b) => b.layerId === id)?.boneId;
+    expect(to('Hf')).toBe('h-front');
+    expect(to('Hb')).toBe('h-back');
+    expect(to('Hs')).toBe('head'); // tidak ada bone rambut samping
+    const none = withFaceHierarchy(rig(false), [hairInfo('Hf', 'hair_front')]);
+    expect(none.bindings.find((b) => b.layerId === 'Hf')?.boneId).toBe('head');
+  });
+  it('ikatan yang dibuat pengguna tidak ditimpa; tanpa bone kepala tidak ada perubahan', () => {
+    const own: RigState = { ...rg, bindings: [{ layerId: 'Hf', boneId: 'chest' }] };
+    expect(withFaceHierarchy(own, [hairInfo('Hf', 'hair_front')]).bindings.filter((b) => b.layerId === 'Hf')).toEqual([{ layerId: 'Hf', boneId: 'chest' }]);
+    const headless: RigState = { bones: [bone('waist', 'waist', null)], bindings: [] };
+    expect(withFaceHierarchy(headless, [hairInfo('Hf', 'hair_front')])).toBe(headless);
+  });
+});
+
+describe('Eyebrow Rig: alis kiri/kanan mandiri dan ekspresi', () => {
+  it('tilt positif mengangkat alis kanan dan menurunkan kiri; nol = simetris', () => {
+    const t = face({ browTilt: 1 });
+    expect(t['L-browR'].dy).toBeLessThan(t['L-browL'].dy);
+    const z = face({ browTilt: 0 });
+    expect(z['L-browR'].dy).toBeCloseTo(z['L-browL'].dy);
+    const neg = face({ browTilt: -1 });
+    expect(neg['L-browL'].dy).toBeLessThan(neg['L-browR'].dy);
+  });
+  it('alis naik-turun, rotasi berlawanan arah sisi, dan batas tidak terlampaui', () => {
+    const up = face({ brow: 1 });
+    const down = face({ brow: -1 });
+    expect(up['L-browL'].dy).toBeLessThan(down['L-browL'].dy);
+    const r = face({ browAngle: 1 });
+    expect(Math.sign(r['L-browL'].rot ?? 0)).toBe(-Math.sign(r['L-browR'].rot ?? 0));
+    const extreme = face({ brow: 9, browTilt: 9, browAngle: 9 });
+    for (const id of ['L-browL', 'L-browR']) {
+      expect(Math.abs(extreme[id].dy)).toBeLessThan(40);
+      expect(Math.abs(extreme[id].rot ?? 0)).toBeLessThanOrEqual((14 * Math.PI) / 180 + 1e-9);
+    }
+  });
+  it('mode mandiri dimatikan: tilt diabaikan; tanpa layer alis tidak ada override', () => {
+    const s = defaultSettings();
+    s.rig.brows.independent = false;
+    const t = face({ browTilt: 1 }, s);
+    expect(t['L-browR'].dy).toBeCloseTo(t['L-browL'].dy);
+    const none = mapFace({ n: { ...NEUTRAL, browTilt: 1, brow: 1 }, expression: 'netral', mouth: 'tutup', index: buildFaceIndex(infos().filter((i) => i.category !== 'eyebrows')), settings: defaultSettings() });
+    expect(none['L-browL']).toBeUndefined();
+  });
+});

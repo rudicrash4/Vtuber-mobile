@@ -99,7 +99,7 @@ export const EXPRESSION_PROFILE: Record<Expression, { v: AnimValues; mouth: Mout
   // Fase 6.3: ekspresi mengatur beberapa parameter wajah sekaligus (alis, mata, pupil, mulut). Pupil tetap
   // stabil (pada senang) atau berubah ukuran saja (terkejut/marah/sedih); posisi pupil tidak disentuh.
   senang: { v: { brow: 0.25, smile: 0.6, roll: 0.03, eyeSquint: 0.25, eyeSmile: 0.5, browAngle: -0.1 }, mouth: 'senyum' },
-  sedih: { v: { brow: -0.25, browAngle: -0.7, eyeAngle: -0.4, eyeOpen: -0.12, gazeY: 0.15, headY: 0.06, pitch: 0.1, pupilSize: 0.2 }, mouth: 'kecil' },
+  sedih: { v: { brow: -0.25, browAngle: -0.7, eyeAngle: -0.4, eyeOpen: -0.12, gazeY: 0.15, headY: 0.06, pitch: 0.1, pupilSize: 0.2 }, mouth: 'sedih' },
   terkejut: { v: { brow: 0.9, mouthOpen: 0.5, pitch: -0.08, eyeSquint: -0.7, pupilSize: 0.6 }, mouth: 'sedang' },
   marah: { v: { brow: -0.5, browAngle: 0.85, pitch: 0.06, eyeSquint: 0.35, eyeAngle: 0.5, pupilSize: -0.3 }, mouth: 'kecil' },
   merona: { v: { smile: 0.25, gazeY: 0.12, headY: 0.03, eyeSmile: 0.2 }, mouth: 'kecil' },
@@ -179,13 +179,46 @@ export interface MouthInput {
   faceLive: boolean;
   preset: MouthShape | null;
   expression: Expression;
+  /** bentuk dari level mikrofon (null/undefined = mikrofon mati atau diam) */
+  mic?: MouthShape | null;
 }
 
+/** Peringkat bukaan untuk membandingkan sumber (tracking vs mikrofon). Bentuk non-bukaan (senyum/sedih) = 0. */
+const OPEN_RANK: Partial<Record<MouthShape, number>> = { tutup: 0, kecil: 1, sedang: 2, lebar: 3 };
+
 export function resolveMouth(i: MouthInput): MouthShape {
-  if (i.manual !== 'auto') return i.manual;
-  if (i.faceLive) return i.trackMouth === 'tutup' && i.expression === 'senang' ? 'senyum' : i.trackMouth;
-  if (i.preset) return i.preset;
-  return EXPRESSION_PROFILE[i.expression].mouth ?? 'tutup';
+  if (i.manual !== 'auto') return i.manual; // manual selalu menang (termasuk atas mikrofon)
+  let base: MouthShape;
+  if (i.faceLive) base = i.trackMouth === 'tutup' && i.expression === 'senang' ? 'senyum' : i.trackMouth === 'tutup' && i.expression === 'sedih' ? 'sedih' : i.trackMouth;
+  else if (i.preset) base = i.preset;
+  else base = EXPRESSION_PROFILE[i.expression].mouth ?? 'tutup';
+  // mikrofon hanya MEMBUKA mulut: dipakai bila bukaannya lebih besar dari sumber lain
+  if (i.mic && (OPEN_RANK[i.mic] ?? 0) > (OPEN_RANK[base] ?? 0)) return i.mic;
+  return base;
+}
+
+/**
+ * Crossfade antar sprite mulut: sprite masuk menguat, sprite keluar melemah dalam ~100 ms, sehingga
+ * pergantian tidak berkedip. Murni: tidak menyentuh DOM.
+ */
+export class MouthFader {
+  readonly weights = new Map<string, number>();
+  constructor(private readonly duration = 0.1) {}
+  update(ids: readonly string[], chosen: string | undefined, dt: number): ReadonlyMap<string, number> {
+    const step = this.duration > 0 ? Math.max(0, dt) / this.duration : 1;
+    for (const k of [...this.weights.keys()]) if (!ids.includes(k)) this.weights.delete(k);
+    // tanpa riwayat: langsung ke sprite terpilih (tidak memudar dari kosong saat pertama kali tampil)
+    const fresh = this.weights.size === 0;
+    for (const id of ids) {
+      const target = id === chosen ? 1 : 0;
+      const cur = this.weights.get(id) ?? (fresh ? target : 0);
+      this.weights.set(id, cur < target ? Math.min(target, cur + step) : Math.max(target, cur - step));
+    }
+    return this.weights;
+  }
+  settled(ids: readonly string[], chosen: string | undefined): boolean {
+    return ids.every((id) => (this.weights.get(id) ?? 0) === (id === chosen ? 1 : 0));
+  }
 }
 
 /** Menahan bentuk mulut minimal beberapa milidetik agar sprite tidak berkedip saat nilai di ambang. */
@@ -330,6 +363,7 @@ export function combineFace(
   f.gazeX = clamp((on.pupils ? tn.gazeX * gEyes : 0) + an.gazeX, -1, 1);
   f.gazeY = clamp((on.pupils ? tn.gazeY * gEyes : 0) + an.gazeY, -1, 1);
   f.brow = clamp((on.brows ? tn.brow * gEyes : 0) + an.brow, -1, 1);
+  f.browTilt = on.brows ? clamp(tn.browTilt * gEyes, -1, 1) : 0;
   f.eyeSquint = clamp((on.eyes ? tn.eyeSquint * gEyes : 0) + an.eyeSquint, -1, 1);
   f.eyeSmile = an.eyeSmile;
   f.eyeAngle = an.eyeAngle;

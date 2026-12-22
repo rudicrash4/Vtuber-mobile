@@ -3,6 +3,7 @@
 
 import { EXPRESSIONS, MOUTH_SHAPES, type Expression, type MouthShape } from '../tracking/types';
 import type { BoneRole } from '../rig';
+import { DEFAULT_GROUP_SCALE, HAIR_GROUPS, type GroupScale } from './physics';
 import { clamp, type AnimProfileId } from './types';
 
 export const SETTINGS_VERSION = 1;
@@ -58,6 +59,8 @@ export interface AnimSettings {
     inertia: number;
     /** id bone -> aktif/tidak; bone tanpa entri memakai bawaan peran (rambut/aksesori aktif) */
     bones: Record<string, boolean>;
+    /** kekuatan per kelompok rambut 0..2 (depan/samping/belakang/lain) */
+    groups: GroupScale;
   };
   /** pilihan terakhir pengguna untuk preset sekali-putar (id preset -> pengaturan) */
   clips: Record<string, ClipPrefs>;
@@ -74,7 +77,7 @@ export function defaultSettings(): AnimSettings {
     blink: { enabled: true, intervalMin: 2.5, intervalMax: 6, duration: 0.16, speed: 1 },
     expression: { manual: 'auto', intensity: 1, transition: 0.25 },
     mouth: { manual: 'auto' },
-    physics: { enabled: true, intensity: 1, stiffness: 0.5, damping: 0.45, gravity: 0.3, inertia: 0.8, bones: {} },
+    physics: { enabled: true, intensity: 1, stiffness: 0.5, damping: 0.45, gravity: 0.3, inertia: 0.8, bones: {}, groups: { ...DEFAULT_GROUP_SCALE } },
     clips: {},
   };
 }
@@ -114,10 +117,13 @@ export function sanitizeSettings(raw: unknown): AnimSettings {
       gravity: num(ph.gravity, 0, 1, d.physics.gravity),
       inertia: num(ph.inertia, 0, 2, d.physics.inertia),
       bones: {},
+      groups: { ...DEFAULT_GROUP_SCALE },
     },
     clips: {},
   };
   if (out.blink.intervalMax < out.blink.intervalMin) out.blink.intervalMax = out.blink.intervalMin + 0.5;
+  const gr = obj(ph.groups);
+  for (const g of HAIR_GROUPS) out.physics.groups[g] = num(gr[g], 0, 2, 1);
   const bones = obj(ph.bones);
   for (const [k, v] of Object.entries(bones).slice(0, 300)) if (typeof v === 'boolean' && k.length <= 80) out.physics.bones[k] = v;
   const clips = obj(r.clips);

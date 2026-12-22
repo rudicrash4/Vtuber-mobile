@@ -38,7 +38,7 @@ import {
   type TrackingSettings,
 } from '../core/tracking/settings';
 import { loadCalibration, loadSettings, resetCalibration, saveCalibration, saveSettings } from '../storage/trackingStore';
-import { EXPRESSIONS, EXPRESSION_LABELS, MOUTH_LABELS, MOUTH_SHAPES, type Expression } from '../core/tracking/types';
+import { EXPRESSIONS, EXPRESSION_LABELS, MOUTH_LABELS, MOUTH_MAIN, MOUTH_VOWELS, type Expression, type MouthShape } from '../core/tracking/types';
 import { Viewport } from '../core/viewport';
 import { createWorkspace } from '../workspace';
 
@@ -588,8 +588,8 @@ export const trackingView: View = async (ctx) => {
     const mouthMapper: HTMLElement[] = [];
     if (mouthLayers.length >= 2) {
       const auto = resolveMouthMap(mouthLayers, settings.mouthMap);
-      mouthMapper.push(panelTitle('Sprite bentuk mulut'), h('p', { class: 'muted' }, 'Dicari otomatis dari nama bagian (tutup, kecil, sedang, lebar, senyum). Ubah bila perlu.'));
-      for (const shape of MOUTH_SHAPES) {
+      mouthMapper.push(panelTitle('Sprite bentuk mulut'), h('p', { class: 'muted' }, 'Dicari otomatis dari nama bagian (tutup, kecil, sedang, lebar, senyum, sedih). Pilih sprite lain untuk mengganti; slot kosong memakai bentuk terdekat.'));
+      const slot = (shape: MouthShape): HTMLElement => {
         const sel = h('select', { 'aria-label': `Sprite mulut ${MOUTH_LABELS[shape]}` }) as HTMLSelectElement;
         sel.append(h('option', { value: '' }, '(otomatis / tidak ada)'));
         for (const m of mouthLayers) sel.append(h('option', { value: m.id }, m.name));
@@ -603,8 +603,12 @@ export const trackingView: View = async (ctx) => {
           renderSettings();
         });
         const resolved = auto[shape] ? mouthLayers.find((x) => x.id === auto[shape])?.name : null;
-        mouthMapper.push(h('label', { class: 'field' }, h('span', {}, `${MOUTH_LABELS[shape]}${resolved ? ` - dipakai: ${resolved}` : ' - belum ada sprite'}`), sel));
-      }
+        return h('label', { class: 'field' }, h('span', {}, `${MOUTH_LABELS[shape]}${resolved ? ` - dipakai: ${resolved}` : ' - belum ada sprite (memakai bentuk terdekat)'}`), sel);
+      };
+      for (const shape of MOUTH_MAIN) mouthMapper.push(slot(shape));
+      mouthMapper.push(
+        h('details', { class: 'vowel-slots' }, h('summary', {}, 'Slot vokal A/I/U/E/O (opsional)'), h('p', { class: 'muted' }, 'Dipakai hanya bila dipilih manual di Animasi > Mulut. Boleh dikosongkan.'), ...MOUTH_VOWELS.map(slot)),
+      );
     } else if (mouthLayers.length === 1) {
       mouthMapper.push(h('p', { class: 'muted' }, 'Satu sprite mulut: bentuk mulut diperkirakan lewat skala sprite. Tambahkan beberapa sprite mulut (mis. bernama "mulut tutup", "mulut lebar") untuk bentuk berbeda.'));
     }
@@ -641,12 +645,15 @@ export const trackingView: View = async (ctx) => {
       tbtn('eye', 'Pratinjau kedip', () => runtime.previewBlink()),
       h('p', { class: 'muted' }, 'Kedip otomatis, kecepatan, dan interval diatur di halaman Animasi.'),
       slider('Ruang gerak pupil di dalam mata', R.eyes.pupilRange, 0.2, 1, 0.05, (v) => setRig((r) => { r.eyes.pupilRange = v; }), pct),
+      slider('Kecepatan tanggap pupil', R.eyes.gazeResponse, 0.1, 1, 0.05, (v) => setRig((r) => { r.eyes.gazeResponse = v; }), pct),
+      slider('Gerakan mikro pupil', R.eyes.gazeMicro, 0, 1, 0.05, (v) => setRig((r) => { r.eyes.gazeMicro = v; }), pct),
       slider('Ukuran pupil manual', R.eyes.pupil.size, -1, 1, 0.05, (v) => setRig((r) => { r.eyes.pupil.size = v; }), signed),
       check('Kedua pupil sama ukuran', R.eyes.pupil.sync, (v) => { setRig((r) => { r.eyes.pupil.sync = v; }); renderSettings(); }),
       ...(R.eyes.pupil.sync ? [] : [slider('Ukuran pupil kanan', R.eyes.pupil.sizeR, -1, 1, 0.05, (v) => setRig((r) => { r.eyes.pupil.sizeR = v; }), signed)]),
       slider('Skala pupil minimum', R.eyes.pupil.min, 0.3, 1, 0.05, (v) => setRig((r) => { r.eyes.pupil.min = v; }), pct),
       slider('Skala pupil maksimum', R.eyes.pupil.max, 1, 2, 0.05, (v) => setRig((r) => { r.eyes.pupil.max = v; }), pct),
       slider('Gerak alis', R.brows.range, 0.2, 1, 0.05, (v) => setRig((r) => { r.brows.range = v; }), pct),
+      check('Alis kiri dan kanan bergerak mandiri', R.brows.independent, (v) => setRig((r) => { r.brows.independent = v; })),
       panelTitle('Ekspresi'),
       exprSeg,
       h('p', { class: 'muted' }, 'Pilihan manual mengunci ekspresi dan mengalahkan deteksi otomatis. "Merona" tidak dapat dideteksi dari landmark, jadi hanya manual.'),

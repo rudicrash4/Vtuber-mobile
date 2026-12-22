@@ -210,6 +210,8 @@ function normalizeFace(f: FaceFeatures, c: Calibration): Partial<Normalized> {
     brow: sym(f.browUp - f.browDown - nu.brow, 0.5),
     // blendshape eyeSquint naik ringan saat tersenyum/membelalak; ambang 0.2 membuang derau netral
     eyeSquint: clamp((f.squint - 0.2) / 0.6, 0, 1),
+    // selisih alis kiri/kanan; zona mati stabilizer membuang asimetri netral yang kecil
+    browTilt: clamp((f.browAsym ?? 0) / 0.5, -1, 1),
   };
 }
 
