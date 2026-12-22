@@ -645,6 +645,8 @@ export const trackingView: View = async (ctx) => {
       tbtn('eye', 'Pratinjau kedip', () => runtime.previewBlink()),
       h('p', { class: 'muted' }, 'Kedip otomatis, kecepatan, dan interval diatur di halaman Animasi.'),
       slider('Ruang gerak pupil di dalam mata', R.eyes.pupilRange, 0.2, 1, 0.05, (v) => setRig((r) => { r.eyes.pupilRange = v; }), pct),
+      slider('Kecepatan tanggap pupil', R.eyes.gazeResponse, 0.1, 1, 0.05, (v) => setRig((r) => { r.eyes.gazeResponse = v; }), pct),
+      slider('Gerakan mikro pupil', R.eyes.gazeMicro, 0, 1, 0.05, (v) => setRig((r) => { r.eyes.gazeMicro = v; }), pct),
       slider('Ukuran pupil manual', R.eyes.pupil.size, -1, 1, 0.05, (v) => setRig((r) => { r.eyes.pupil.size = v; }), signed),
       check('Kedua pupil sama ukuran', R.eyes.pupil.sync, (v) => { setRig((r) => { r.eyes.pupil.sync = v; }); renderSettings(); }),
       ...(R.eyes.pupil.sync ? [] : [slider('Ukuran pupil kanan', R.eyes.pupil.sizeR, -1, 1, 0.05, (v) => setRig((r) => { r.eyes.pupil.sizeR = v; }), signed)]),

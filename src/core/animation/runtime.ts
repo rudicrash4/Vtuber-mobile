@@ -9,6 +9,7 @@ import { clampDelta, type RigState } from '../rig';
 import { BlinkController, type BlinkConfig } from '../tracking/blink';
 import { classifyMouth } from '../tracking/expression';
 import { buildFaceIndex, mapFace, mouthPlan, type FaceIndex } from '../tracking/faceRig';
+import { PupilMotion } from '../tracking/pupil';
 import { applyRuntime, mapPose, withFaceHierarchy, type LayerInfo, type RuntimePose } from '../tracking/mapper';
 import type { TrackingPipeline } from '../tracking/pipeline';
 import type { TrackingSettings } from '../tracking/settings';
@@ -116,6 +117,7 @@ export class AvatarRuntime {
   private rigF: RigState;
   private faceIndex: FaceIndex;
   readonly blink: BlinkController;
+  private pupil = new PupilMotion();
   private faceCfg: { on: TrackingSettings; off: TrackingSettings };
   private pipeline: TrackingPipeline | null;
   private settings: AnimSettings;
@@ -233,6 +235,7 @@ export class AvatarRuntime {
     this.exprBlend = new ExpressionBlender();
     this.mouthSel = new MouthSelector(0.08);
     this.blink.reset();
+    this.pupil.reset();
     this.pipeline?.reset();
     this.wake();
   }
@@ -307,6 +310,12 @@ export class AvatarRuntime {
     // 4b) wajah: satu Normalized gabungan -> Face Rig (hierarki lokal kepala); pose bone: tracking + animasi
     const face = combineFace(tn, animN, ts.sensitivity, forceMouth ? { ...ts.parts, mouth: true } : ts.parts, open);
     if (micOpen > 0) face.mouthOpen = Math.max(face.mouthOpen, micOpen);
+    // pupil: akselerasi/deselerasi halus + gerakan mikro; batas geometris mata tetap dijaga mapFace
+    const gz = ts.rig.eyes;
+    const pupilGoal = { x: face.gazeX, y: face.gazeY };
+    const pm = this.pupil.update(pupilGoal.x, pupilGoal.y, dt, { response: gz.gazeResponse, micro: S.idle.enabled || faceLive ? gz.gazeMicro : 0 });
+    face.gazeX = pm.x;
+    face.gazeY = pm.y;
     const A = mapPose({ n: tn, expression: shown, mouth, rig: this.rig, layers: this.infos, settings: ts });
     const B = mapPose({ n: animN, expression: shown, mouth, rig: this.rig, layers: this.infos, settings: animationMapSettings(ts) });
     const merged = mergeRuntime({ ...A, layers: {}, mouth }, { ...B, layers: {}, mouth }, this.rig);
@@ -340,6 +349,7 @@ export class AvatarRuntime {
       this.mouthSel.current !== cand ||
       !this.mouthFade.settled(plan.ids, plan.chosen) ||
       this.lipSync.isMoving() ||
+      this.pupil.isMoving(pupilGoal.x, pupilGoal.y) ||
       !!this.mic?.active ||
       this.blink.isBusy()
     );
