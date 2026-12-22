@@ -61,3 +61,4 @@ jobs:
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:4173/Vtuber-mobile/ && break; sleep 1; done; cat preview.log
           npm run test:startup
           npm run test:vtmodel
+          npm run test:mic
