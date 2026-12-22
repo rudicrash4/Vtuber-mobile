@@ -98,6 +98,11 @@ export function faceFeatures(
   // alis
   const browUp = avg(avg(bs(blendshapes, 'browOuterUpLeft'), bs(blendshapes, 'browOuterUpRight')), bs(blendshapes, 'browInnerUp'));
   const browDown = avg(bs(blendshapes, 'browDownLeft'), bs(blendshapes, 'browDownRight'));
+  // alis kiri/kanan (layar) terpisah: selisih (kanan - kiri) bersih naik-turun; positif = alis kanan layar lebih tinggi
+  const innerUp = bs(blendshapes, 'browInnerUp');
+  const upSubjL = avg(bs(blendshapes, 'browOuterUpLeft'), innerUp) - bs(blendshapes, 'browDownLeft');
+  const upSubjR = avg(bs(blendshapes, 'browOuterUpRight'), innerUp) - bs(blendshapes, 'browDownRight');
+  const browAsym = opts.mirror ? upSubjR - upSubjL : upSubjL - upSubjR;
   const squint = avg(bs(blendshapes, 'eyeSquintLeft'), bs(blendshapes, 'eyeSquintRight'));
 
   return {
@@ -115,6 +120,7 @@ export function faceFeatures(
     mouthWidth,
     browUp: clamp(browUp, 0, 1),
     browDown: clamp(browDown, 0, 1),
+    browAsym: clamp(browAsym, -1, 1),
     squint: clamp(squint, 0, 1),
   };
 }

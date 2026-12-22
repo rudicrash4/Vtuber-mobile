@@ -347,6 +347,9 @@ export function mapFace(input: FaceInput, out: Record<string, LayerOverride> = {
       shift(b.id, PARALLAX.eyebrows.x, PARALLAX.eyebrows.y);
       const o = ov(b.id);
       o.dy += dy;
+      // alis kiri/kanan bergerak mandiri: tilt positif mengangkat alis kanan layar dan menurunkan kiri
+      const bs2 = I.browSide.get(b.id) ?? 'both';
+      if (R.brows.independent && on.brows && bs2 !== 'both') o.dy += (bs2 === 'R' ? -1 : 1) * clamp(n.browTilt, -1, 1) * ref * 0.5 * R.brows.range;
       const sign = sideSign(I.browSide.get(b.id) ?? 'both');
       if (bRot) o.rot = (o.rot ?? 0) + sign * bRot;
       if (on.head) o.sx *= sxFor(I.browSide.get(b.id) ?? 'both');

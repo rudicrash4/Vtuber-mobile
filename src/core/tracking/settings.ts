@@ -88,6 +88,8 @@ export interface RigSettings {
   brows: {
     /** porsi gerak alis 0.2..1 */
     range: number;
+    /** alis kiri dan kanan layar bergerak mandiri (tracking selisih alis) */
+    independent: boolean;
   };
 }
 
@@ -95,7 +97,7 @@ export function defaultRigSettings(): RigSettings {
   return {
     head: { yawMax: 14, pitchMax: 8, rollMax: 12, deform: 0.6, move: 0.2 },
     eyes: { trackingBlink: true, blinkClose: 0.35, blinkOpen: 0.6, pupilRange: 0.6, gazeResponse: 0.6, gazeMicro: 0.35, pupil: { sync: true, size: 0, sizeR: 0, min: 0.7, max: 1.35 } },
-    brows: { range: 0.8 },
+    brows: { range: 0.8, independent: true },
   };
 }
 
@@ -220,7 +222,7 @@ export function sanitizeRig(raw: unknown): RigSettings {
         max: Math.max(num(pu.max, 1, 2, d.eyes.pupil.max), 1),
       },
     },
-    brows: { range: num(br.range, 0.2, 1, d.brows.range) },
+    brows: { range: num(br.range, 0.2, 1, d.brows.range), independent: typeof br.independent === 'boolean' ? br.independent : d.brows.independent },
   };
 }
 

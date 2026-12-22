@@ -653,6 +653,7 @@ export const trackingView: View = async (ctx) => {
       slider('Skala pupil minimum', R.eyes.pupil.min, 0.3, 1, 0.05, (v) => setRig((r) => { r.eyes.pupil.min = v; }), pct),
       slider('Skala pupil maksimum', R.eyes.pupil.max, 1, 2, 0.05, (v) => setRig((r) => { r.eyes.pupil.max = v; }), pct),
       slider('Gerak alis', R.brows.range, 0.2, 1, 0.05, (v) => setRig((r) => { r.brows.range = v; }), pct),
+      check('Alis kiri dan kanan bergerak mandiri', R.brows.independent, (v) => setRig((r) => { r.brows.independent = v; })),
       panelTitle('Ekspresi'),
       exprSeg,
       h('p', { class: 'muted' }, 'Pilihan manual mengunci ekspresi dan mengalahkan deteksi otomatis. "Merona" tidak dapat dideteksi dari landmark, jadi hanya manual.'),

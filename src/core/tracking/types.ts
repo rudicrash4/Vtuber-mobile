@@ -51,6 +51,8 @@ export interface FaceFeatures {
   /** lebar mulut relatif 0..1 */
   mouthWidth: number;
   browUp: number;
+  /** selisih alis kanan-kiri layar (-1..1); opsional agar data lama tetap valid */
+  browAsym?: number;
   browDown: number;
   /** menyipit mata 0..1 (rata-rata blendshape eyeSquint kiri/kanan) */
   squint: number;

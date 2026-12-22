@@ -32,6 +32,7 @@ export const TUNING: Partial<Record<keyof Normalized, ChannelTuning>> = {
   mouthOpen: { dead: 0.04, hold: 0.015, rate: 12 },
   smile: { dead: 0.05, hold: 0.02, rate: 6 },
   brow: { dead: 0.1, hold: 0.03, rate: 4 },
+  browTilt: { dead: 0.14, hold: 0.04, rate: 4 },
   eyeSquint: { dead: 0.1, hold: 0.03, rate: 5 },
   bodyX: { dead: 0.08, hold: 0.03, rate: 2.5 },
   bodyY: { dead: 0.08, hold: 0.03, rate: 2.5 },

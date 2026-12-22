@@ -24,7 +24,7 @@ export interface PipelineState {
   raw: RawFeatures;
 }
 
-const FACE_KEYS: (keyof Normalized)[] = ['headX', 'headY', 'yaw', 'pitch', 'roll', 'eyeOpenL', 'eyeOpenR', 'gazeX', 'gazeY', 'mouthOpen', 'smile', 'mouthWidth', 'brow', 'eyeSquint'];
+const FACE_KEYS: (keyof Normalized)[] = ['headX', 'headY', 'yaw', 'pitch', 'roll', 'eyeOpenL', 'eyeOpenR', 'gazeX', 'gazeY', 'mouthOpen', 'smile', 'mouthWidth', 'brow', 'browTilt', 'eyeSquint'];
 const BODY_KEYS: (keyof Normalized)[] = ['bodyX', 'bodyY', 'shoulderRoll', 'lean', 'hipRoll', 'torsoTurn'];
 
 /** Waktu (ms) tanpa deteksi sebelum dianggap hilang. */

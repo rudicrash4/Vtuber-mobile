@@ -363,6 +363,7 @@ export function combineFace(
   f.gazeX = clamp((on.pupils ? tn.gazeX * gEyes : 0) + an.gazeX, -1, 1);
   f.gazeY = clamp((on.pupils ? tn.gazeY * gEyes : 0) + an.gazeY, -1, 1);
   f.brow = clamp((on.brows ? tn.brow * gEyes : 0) + an.brow, -1, 1);
+  f.browTilt = on.brows ? clamp(tn.browTilt * gEyes, -1, 1) : 0;
   f.eyeSquint = clamp((on.eyes ? tn.eyeSquint * gEyes : 0) + an.eyeSquint, -1, 1);
   f.eyeSmile = an.eyeSmile;
   f.eyeAngle = an.eyeAngle;
