@@ -38,7 +38,7 @@ import {
   type TrackingSettings,
 } from '../core/tracking/settings';
 import { loadCalibration, loadSettings, resetCalibration, saveCalibration, saveSettings } from '../storage/trackingStore';
-import { EXPRESSIONS, EXPRESSION_LABELS, MOUTH_LABELS, MOUTH_SHAPES, type Expression } from '../core/tracking/types';
+import { EXPRESSIONS, EXPRESSION_LABELS, MOUTH_LABELS, MOUTH_MAIN, MOUTH_VOWELS, type Expression, type MouthShape } from '../core/tracking/types';
 import { Viewport } from '../core/viewport';
 import { createWorkspace } from '../workspace';
 
@@ -588,8 +588,8 @@ export const trackingView: View = async (ctx) => {
     const mouthMapper: HTMLElement[] = [];
     if (mouthLayers.length >= 2) {
       const auto = resolveMouthMap(mouthLayers, settings.mouthMap);
-      mouthMapper.push(panelTitle('Sprite bentuk mulut'), h('p', { class: 'muted' }, 'Dicari otomatis dari nama bagian (tutup, kecil, sedang, lebar, senyum). Ubah bila perlu.'));
-      for (const shape of MOUTH_SHAPES) {
+      mouthMapper.push(panelTitle('Sprite bentuk mulut'), h('p', { class: 'muted' }, 'Dicari otomatis dari nama bagian (tutup, kecil, sedang, lebar, senyum, sedih). Pilih sprite lain untuk mengganti; slot kosong memakai bentuk terdekat.'));
+      const slot = (shape: MouthShape): HTMLElement => {
         const sel = h('select', { 'aria-label': `Sprite mulut ${MOUTH_LABELS[shape]}` }) as HTMLSelectElement;
         sel.append(h('option', { value: '' }, '(otomatis / tidak ada)'));
         for (const m of mouthLayers) sel.append(h('option', { value: m.id }, m.name));
@@ -603,8 +603,12 @@ export const trackingView: View = async (ctx) => {
           renderSettings();
         });
         const resolved = auto[shape] ? mouthLayers.find((x) => x.id === auto[shape])?.name : null;
-        mouthMapper.push(h('label', { class: 'field' }, h('span', {}, `${MOUTH_LABELS[shape]}${resolved ? ` - dipakai: ${resolved}` : ' - belum ada sprite'}`), sel));
-      }
+        return h('label', { class: 'field' }, h('span', {}, `${MOUTH_LABELS[shape]}${resolved ? ` - dipakai: ${resolved}` : ' - belum ada sprite (memakai bentuk terdekat)'}`), sel);
+      };
+      for (const shape of MOUTH_MAIN) mouthMapper.push(slot(shape));
+      mouthMapper.push(
+        h('details', { class: 'vowel-slots' }, h('summary', {}, 'Slot vokal A/I/U/E/O (opsional)'), h('p', { class: 'muted' }, 'Dipakai hanya bila dipilih manual di Animasi > Mulut. Boleh dikosongkan.'), ...MOUTH_VOWELS.map(slot)),
+      );
     } else if (mouthLayers.length === 1) {
       mouthMapper.push(h('p', { class: 'muted' }, 'Satu sprite mulut: bentuk mulut diperkirakan lewat skala sprite. Tambahkan beberapa sprite mulut (mis. bernama "mulut tutup", "mulut lebar") untuk bentuk berbeda.'));
     }

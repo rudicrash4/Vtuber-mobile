@@ -89,6 +89,7 @@ export const ICONS = {
   'chevron-right': ['M9 5l7 7-7 7'],
   target: ['o 12 12 9', 'o 12 12 4', 'M12 1v3', 'M12 20v3', 'M1 12h3', 'M20 12h3'],
   user: ['o 12 8 4', 'M4 21a8 8 0 0 1 16 0'],
+  mic: ['r 9 3 6 11 3', 'M5 11a7 7 0 0 0 14 0', 'M12 18v3', 'M9 21h6'],
   copy: ['r 9 9 12 12 2', 'M5 15V5a2 2 0 0 1 2-2h8'],
 } as const satisfies Record<string, readonly string[]>;
 
