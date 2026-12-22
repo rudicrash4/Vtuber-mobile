@@ -15,7 +15,7 @@ import { loadSheet, releaseSheets } from '../sheet';
 import { newCustomClip, MAX_CUSTOM, MAX_WAVES } from '../core/animation/clips';
 import { AnimationEngine } from '../core/animation/engine';
 import { hasExpressionSprite } from '../core/animation/blend';
-import { eligibleBones, isBoneEnabled } from '../core/animation/physics';
+import { HAIR_GROUPS, HAIR_GROUP_LABELS, eligibleBones, isBoneEnabled } from '../core/animation/physics';
 import { AvatarRuntime, physicsParams } from '../core/animation/runtime';
 import { FrameScheduler } from '../core/animation/scheduler';
 import { browserSchedEnv, browserEngineEnv } from '../platform/web/env';
@@ -432,9 +432,15 @@ export const animationView: View = async (ctx) => {
           : null,
       slider('Intensitas', P.intensity, 0, 1.5, 0.05, (v) => update((d) => { d.physics.intensity = v; }), pct),
       slider('Kekakuan (stiffness)', P.stiffness, 0, 1, 0.05, (v) => update((d) => { d.physics.stiffness = v; }), pct),
-      slider('Peredam (damping)', P.damping, 0, 1, 0.05, (v) => update((d) => { d.physics.damping = v; }), pct),
+      slider('Peredam (kurang = lebih memantul)', P.damping, 0, 1, 0.05, (v) => update((d) => { d.physics.damping = v; }), pct),
       slider('Gravitasi', P.gravity, 0, 1, 0.05, (v) => update((d) => { d.physics.gravity = v; }), pct),
       slider('Inersia', P.inertia, 0, 2, 0.05, (v) => update((d) => { d.physics.inertia = v; }), pct),
+      eligible.some((b) => b.role === 'hair')
+        ? h('details', { class: 'vowel-slots' },
+            h('summary', {}, 'Kekuatan per kelompok rambut'),
+            h('p', { class: 'hint' }, 'Kelompok ditentukan dari nama bone: "depan/poni", "samping", "belakang/kuncir/ekor". Bone rambut lain masuk "Lainnya".'),
+            ...HAIR_GROUPS.map((g) => slider(HAIR_GROUP_LABELS[g], P.groups[g], 0, 2, 0.05, (v) => update((d) => { d.physics.groups[g] = v; }), pct)))
+        : null,
       eligible.length ? panelTitle('Bone yang disimulasikan') : null,
       ...eligible.map((b) => {
         const profOk = ANIM_PROFILES[settings.profile].physicsRoles.includes(b.role);

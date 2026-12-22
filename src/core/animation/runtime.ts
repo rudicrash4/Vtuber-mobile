@@ -80,6 +80,7 @@ export function physicsParams(s: AnimSettings): PhysicsParams {
     maxSubsteps: prof.maxSubsteps,
     roles: prof.physicsRoles,
     bones: s.physics.bones,
+    groups: s.physics.groups,
   };
 }
 

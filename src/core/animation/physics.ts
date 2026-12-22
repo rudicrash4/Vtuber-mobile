@@ -28,6 +28,28 @@ export interface PhysicsParams {
   roles: readonly BoneRole[];
   /** id bone -> aktif/tidak (tanpa entri = bawaan peran) */
   bones: Record<string, boolean>;
+  /** pengali kekuatan per kelompok rambut (tanpa = 1) */
+  groups?: GroupScale;
+}
+
+/** Kelompok rambut: kekuatan gerak dapat diatur per kelompok (nama bone menentukan kelompok). */
+export const HAIR_GROUPS = ['depan', 'samping', 'belakang', 'lain'] as const;
+export type HairGroup = (typeof HAIR_GROUPS)[number];
+export const HAIR_GROUP_LABELS: Record<HairGroup, string> = { depan: 'Rambut depan (poni)', samping: 'Rambut samping', belakang: 'Rambut belakang / kuncir', lain: 'Lainnya (aksesori, kustom)' };
+export type GroupScale = Record<HairGroup, number>;
+export const DEFAULT_GROUP_SCALE: GroupScale = { depan: 1, samping: 1, belakang: 1, lain: 1 };
+
+const GROUP_WORDS: Array<[HairGroup, RegExp]> = [
+  ['depan', /depan|front|poni|bang|fringe/i],
+  ['samping', /samping|side|sisi/i],
+  ['belakang', /belakang|back|ekor|tail|kuncir|ponytail|kepang|braid/i],
+];
+
+/** Kelompok sebuah bone dari namanya; bone non-rambut selalu 'lain'. */
+export function hairGroupOf(b: Pick<Bone, 'name' | 'role'>): HairGroup {
+  if (b.role !== 'hair') return 'lain';
+  for (const [g, re] of GROUP_WORDS) if (re.test(b.name)) return g;
+  return 'lain';
 }
 
 export function eligibleBones(bones: readonly Bone[]): Bone[] {
@@ -225,7 +247,7 @@ export class PhysicsSim {
     // ---- keluaran: interpolasi antar langkah agar halus pada frame rate berbeda ----
     const alphaMix = this.acc / h;
     for (const n of this.nodes) {
-      const v = (n.prevTheta + (n.theta - n.prevTheta) * alphaMix) * this.gain;
+      const v = (n.prevTheta + (n.theta - n.prevTheta) * alphaMix) * this.gain * (P.groups?.[hairGroupOf(n.bone)] ?? 1);
       if (Math.abs(v) > 1e-6) out[n.bone.id] = v;
     }
     return out;

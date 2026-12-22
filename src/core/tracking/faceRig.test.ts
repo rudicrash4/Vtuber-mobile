@@ -226,3 +226,23 @@ describe('Expression Rig: beberapa parameter sekaligus', () => {
     expect(f.brow).toBe(1);
   });
 });
+
+describe('Hair Rig: ikatan otomatis rambut (runtime)', () => {
+  const hairInfo = (id: string, cat: string): LayerInfo => ({ id, category: cat, name: id, x: 0, y: 40, w: 100, h: 60 });
+  const rg: RigState = { bones: [...rig().bones, bone('h-front', 'hair', 'head'), bone('h-back', 'hair', 'head')].map((b) => (b.id === 'h-front' ? { ...b, name: 'poni depan' } : b.id === 'h-back' ? { ...b, name: 'kuncir belakang' } : b)), bindings: [] };
+  it('rambut tak terikat mengikuti bone rambut sekelompok; tanpa bone rambut mengikuti kepala', () => {
+    const f = withFaceHierarchy(rg, [hairInfo('Hf', 'hair_front'), hairInfo('Hb', 'hair_back'), hairInfo('Hs', 'hair_side')]);
+    const to = (id: string) => f.bindings.find((b) => b.layerId === id)?.boneId;
+    expect(to('Hf')).toBe('h-front');
+    expect(to('Hb')).toBe('h-back');
+    expect(to('Hs')).toBe('head'); // tidak ada bone rambut samping
+    const none = withFaceHierarchy(rig(false), [hairInfo('Hf', 'hair_front')]);
+    expect(none.bindings.find((b) => b.layerId === 'Hf')?.boneId).toBe('head');
+  });
+  it('ikatan yang dibuat pengguna tidak ditimpa; tanpa bone kepala tidak ada perubahan', () => {
+    const own: RigState = { ...rg, bindings: [{ layerId: 'Hf', boneId: 'chest' }] };
+    expect(withFaceHierarchy(own, [hairInfo('Hf', 'hair_front')]).bindings.filter((b) => b.layerId === 'Hf')).toEqual([{ layerId: 'Hf', boneId: 'chest' }]);
+    const headless: RigState = { bones: [bone('waist', 'waist', null)], bindings: [] };
+    expect(withFaceHierarchy(headless, [hairInfo('Hf', 'hair_front')])).toBe(headless);
+  });
+});

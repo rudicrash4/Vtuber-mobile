@@ -7,6 +7,7 @@
 //    `applyPose` milik rig.
 //  - Bagian tertentu dapat dimatikan lewat pengaturan.
 
+import { hairGroupOf, type HairGroup } from '../animation/physics';
 import type { Layer } from '../model';
 import { buildFaceIndex, mapFace, type FaceIndex, type LayerInfo, type LayerOverride } from './faceRig';
 import { DEG, applyPose, boundLayerIds, clampDelta, descendantsOf, type Binding, type Bone, type BoneRole, type Pose, type RigState } from '../rig';
@@ -75,7 +76,10 @@ function rotationDeg(bone: Bone, v: number, maxDeg: number): number {
 /**
  * Rig wajah hierarkis: layer mata/pupil/alis/mulut yang belum terikat ke bone dipasang ke bone kepala
  * (hanya saat runtime; ikatan tersimpan tidak diubah) sehingga ikut berputar dan bergeser bersama kepala.
+ * Layer rambut yang belum terikat mengikuti bone rambut sekelompok, atau kepala bila tidak ada.
  */
+const HAIR_CATEGORY_GROUP: Record<string, HairGroup> = { hair_front: 'depan', hair_side: 'samping', hair_back: 'belakang' };
+
 export function withFaceHierarchy(rig: RigState, layers: readonly LayerInfo[]): RigState {
   const head = boneOfRole(rig.bones, 'head');
   if (!head) return rig;
@@ -83,6 +87,14 @@ export function withFaceHierarchy(rig: RigState, layers: readonly LayerInfo[]): 
   const face = new Set(['eyes', 'pupils', 'eyebrows', 'mouth']);
   const extra: Binding[] = [];
   for (const l of layers) if (face.has(l.category) && !bound.has(l.id)) extra.push({ layerId: l.id, boneId: head.id });
+  // Rambut yang belum terikat: ke bone rambut sekelompok (depan/samping/belakang) bila ada, selain itu ikut kepala.
+  const hairBones = rig.bones.filter((b) => b.role === 'hair');
+  for (const l of layers) {
+    const g = HAIR_CATEGORY_GROUP[l.category];
+    if (!g || bound.has(l.id)) continue;
+    const match = hairBones.find((b) => hairGroupOf(b) === g);
+    extra.push({ layerId: l.id, boneId: match ? match.id : head.id });
+  }
   return extra.length ? { bones: rig.bones, bindings: [...rig.bindings, ...extra] } : rig;
 }
 
